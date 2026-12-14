@@ -1,0 +1,1 @@
+"""IntervAI FastAPI backend package."""
