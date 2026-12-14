@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-main: #FAFAF7;
+  --bg-card: #FFFFFF;
+  --text-primary: #292D2A;
+  --text-secondary: #737A73;
+  --border-subtle: #E7E9E4;
+  --accent-lime: #B8C99A;
+  --accent-olive: #596B45;
+  --bg-sage: #E9EFE2;
+}
+
+body {
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+.card-editorial {
+  background-color: #FFFFFF;
+  border: 1px solid #E7E9E4;
+  border-radius: 0.5rem;
+}
+
+.btn-primary {
+  background-color: #596B45;
+  color: #FFFFFF;
+  border-radius: 0.375rem;
+  transition: background-color 0.15s ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: #485737;
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background-color: #FFFFFF;
+  color: #292D2A;
+  border: 1px solid #E7E9E4;
+  border-radius: 0.375rem;
+  transition: background-color 0.15s ease;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: #E9EFE2;
+}
