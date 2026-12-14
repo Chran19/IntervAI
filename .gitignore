@@ -1,0 +1,25 @@
+# Archives
+*.zip
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Environment & Local Runtime Storage
+.env
+.env.local
+*.db
+*.sqlite
+*.sqlite3
+backend/storage/intervai.db
+backend/storage/resumes/
+backend/storage/faiss_index/
