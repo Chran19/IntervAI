@@ -9,6 +9,7 @@ import {
   Briefcase,
   FileText,
   History,
+  Home,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -77,13 +78,25 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (checking) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate text-sm">
-        Loading workspace...
+      <div className="min-h-screen bg-warmwhite flex items-center justify-center p-6">
+        <div className="card-editorial px-6 py-4 flex items-center gap-3 text-sm text-slate">
+          <span className="h-6 w-6 rounded bg-deepolive text-white text-[10px] font-semibold flex items-center justify-center animate-pulse">
+            IA
+          </span>
+          <span>Loading your IntervAI workspace...</span>
+        </div>
       </div>
     );
   }
 
   if (!user) return null;
+
+  const initials = user.name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join('') || 'IA';
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-warmwhite text-charcoal">
@@ -105,11 +118,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </button>
       </div>
 
-      {/* Collapsible Sidebar */}
+      {/* Collapsible Sticky Sidebar */}
       <aside
         className={`${
           mobileOpen ? 'flex' : 'hidden'
-        } md:flex flex-col justify-between border-b md:border-b-0 md:border-r border-lightgrey bg-white py-5 transition-all duration-200 ${
+        } md:flex md:sticky md:top-0 md:h-screen flex-col justify-between border-b md:border-b-0 md:border-r border-lightgrey bg-white py-5 transition-all duration-200 ${
           collapsed ? 'md:w-16 px-2.5' : 'md:w-60 px-4'
         }`}
       >
@@ -159,11 +172,26 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
         </div>
 
-        <div className="pt-5 border-t border-lightgrey mt-6">
+        <div className="pt-4 border-t border-lightgrey mt-6 space-y-2">
+          <Link
+            href="/"
+            title={collapsed ? 'Overview Home' : undefined}
+            className={`w-full rounded text-xs font-medium text-slate hover:text-charcoal hover:bg-warmwhite flex items-center transition-colors ${
+              collapsed ? 'justify-center p-2' : 'gap-2 px-3 py-1.5'
+            }`}
+          >
+            <Home className="h-3.5 w-3.5 shrink-0" />
+            {!collapsed && <span>Public Home</span>}
+          </Link>
           {!collapsed && (
-            <div className="mb-3 px-1">
-              <div className="text-xs font-medium text-charcoal truncate">{user.name}</div>
-              <div className="text-xs text-slate truncate">{user.email}</div>
+            <div className="px-1 py-1.5 flex items-center gap-2.5">
+              <span className="h-7 w-7 rounded-full bg-softsage border border-mutedlime/70 text-deepolive text-[11px] font-semibold flex items-center justify-center shrink-0">
+                {initials}
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-charcoal truncate">{user.name}</div>
+                <div className="text-[11px] text-slate truncate">{user.email}</div>
+              </div>
             </div>
           )}
           <button
@@ -180,7 +208,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <main className="flex-1 px-6 py-8 md:px-10 max-w-5xl w-full mx-auto">{children}</main>
+      <main className="flex-1 px-5 py-7 sm:px-8 md:px-10 max-w-6xl w-full mx-auto">{children}</main>
     </div>
   );
 }

@@ -52,39 +52,70 @@ export default function LiveJobsPage() {
           </p>
         </header>
 
-        <form onSubmit={handleSearch} className="card-editorial p-4 grid gap-3 sm:grid-cols-12 items-end">
-          <div className="sm:col-span-5">
-            <label className="block text-xs font-medium mb-1">Role / Skill</label>
-            <input
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              className="w-full rounded border border-lightgrey px-3 py-1.5 text-sm"
-              placeholder="e.g., Backend Developer, Python"
-            />
+        <form onSubmit={handleSearch} className="card-editorial p-4 space-y-3">
+          <div className="grid gap-3 sm:grid-cols-12 items-end">
+            <div className="sm:col-span-5">
+              <label className="block text-xs font-medium mb-1">Role / Skill</label>
+              <input
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                className="w-full rounded border border-lightgrey px-3 py-1.5 text-sm"
+                placeholder="e.g., Backend Developer, Python"
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <label className="block text-xs font-medium mb-1">Location</label>
+              <input
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                className="w-full rounded border border-lightgrey px-3 py-1.5 text-sm"
+                placeholder="India, Remote..."
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <button type="submit" disabled={loading} className="w-full btn-primary py-2 text-sm font-medium inline-flex items-center justify-center gap-1.5">
+                <Search className="h-3.5 w-3.5" />
+                <span>{loading ? 'Searching...' : 'Find Jobs'}</span>
+              </button>
+            </div>
           </div>
-          <div className="sm:col-span-4">
-            <label className="block text-xs font-medium mb-1">Location</label>
-            <input
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              className="w-full rounded border border-lightgrey px-3 py-1.5 text-sm"
-              placeholder="India, Remote..."
-            />
-          </div>
-          <div className="sm:col-span-3">
-            <button type="submit" disabled={loading} className="w-full btn-primary py-2 text-sm font-medium inline-flex items-center justify-center gap-1.5">
-              <Search className="h-3.5 w-3.5" />
-              <span>{loading ? 'Searching...' : 'Find Jobs'}</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-slate mr-1">Quick roles:</span>
+            {['Backend Developer', 'ML Engineer', 'Full Stack Developer', 'Frontend Developer', 'DevOps Engineer'].map(
+              (preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setRole(preset);
+                    void searchJobs(preset, location);
+                  }}
+                  className="px-2 py-0.5 rounded border border-lightgrey bg-warmwhite text-slate hover:text-charcoal hover:border-mutedlime transition-colors"
+                >
+                  {preset}
+                </button>
+              ),
+            )}
           </div>
         </form>
 
         {loading ? (
-          <p className="text-sm text-slate">Fetching live openings...</p>
+          <div className="grid gap-4 md:grid-cols-2">
+            {[0, 1, 2, 3].map((idx) => (
+              <div key={idx} className="card-editorial p-5 space-y-3 animate-pulse">
+                <div className="h-4 w-2/3 rounded bg-lightgrey/80" />
+                <div className="h-3 w-1/2 rounded bg-lightgrey/60" />
+                <div className="h-12 w-full rounded bg-lightgrey/50" />
+              </div>
+            ))}
+          </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             {jobs.map((job, idx) => (
-              <article key={`${job.url}-${idx}`} className="card-editorial p-5 flex flex-col justify-between space-y-4">
+              <article
+                key={`${job.url}-${idx}`}
+                className="card-editorial p-5 flex flex-col justify-between space-y-4 hover:border-mutedlime transition-colors"
+              >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <h2 className="font-heading text-base font-semibold text-charcoal">{job.title}</h2>

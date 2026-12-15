@@ -14,6 +14,7 @@ const STATUS_FILTERS = ['all', 'completed', 'in_progress', 'abandoned'] as const
 export default function HistoryPage() {
   const [items, setItems] = useState<InterviewHistoryItem[]>([]);
   const [statusFilter, setStatusFilter] = useState<(typeof STATUS_FILTERS)[number]>('all');
+  const [roleFilter, setRoleFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [compareIds, setCompareIds] = useState<number[]>([]);
   const [compareReports, setCompareReports] = useState<[InterviewReport, InterviewReport] | null>(null);
@@ -44,8 +45,12 @@ export default function HistoryPage() {
     });
   }
 
+  const uniqueRoles = Array.from(new Set(items.map((i) => i.job_role))).sort();
+  const trendItems = roleFilter === 'all' ? items : items.filter((i) => i.job_role === roleFilter);
+
   const filtered = items.filter((item) => {
     if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+    if (roleFilter !== 'all' && item.job_role !== roleFilter) return false;
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -80,8 +85,24 @@ export default function HistoryPage() {
 
         {/* Score Progression Chart */}
         <section className="card-editorial p-6 space-y-3">
-          <h2 className="font-heading text-base font-semibold">Score Progression Across Attempts</h2>
-          <ScoreTrendChart items={items} />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-heading text-base font-semibold">Score Progression Across Attempts</h2>
+            {uniqueRoles.length > 1 && (
+              <select
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                className="rounded border border-lightgrey bg-white px-2.5 py-1 text-xs text-charcoal focus:outline-none focus:border-deepolive"
+              >
+                <option value="all">All Roles</option>
+                {uniqueRoles.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <ScoreTrendChart items={trendItems} />
         </section>
 
         {/* Attempt Comparison */}
@@ -162,13 +183,13 @@ export default function HistoryPage() {
           ))}
         </div>
 
-        <section className="card-editorial overflow-hidden">
+        <section className="card-editorial overflow-x-auto">
           {loading ? (
             <p className="p-6 text-sm text-slate">Loading history...</p>
           ) : filtered.length === 0 ? (
             <p className="p-6 text-sm text-slate">No matching interviews found.</p>
           ) : (
-            <table className="w-full text-sm text-left">
+            <table className="w-full text-sm text-left min-w-[640px]">
               <thead className="bg-warmwhite border-b border-lightgrey text-xs text-slate">
                 <tr>
                   <th className="px-4 py-3">Role</th>
@@ -181,10 +202,22 @@ export default function HistoryPage() {
               </thead>
               <tbody className="divide-y divide-lightgrey">
                 {filtered.map((item) => (
-                  <tr key={item.id}>
+                  <tr key={item.id} className="hover:bg-warmwhite/60 transition-colors">
                     <td className="px-4 py-3 font-medium">{item.job_role}</td>
                     <td className="px-4 py-3 text-slate">{item.interview_type} · {item.difficulty}</td>
-                    <td className="px-4 py-3 text-slate capitalize">{item.status.replace('_', ' ')}</td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`text-[11px] px-2 py-0.5 rounded capitalize font-medium ${
+                          item.status === 'completed'
+                            ? 'bg-softsage text-deepolive'
+                            : item.status === 'in_progress'
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                              : 'bg-warmwhite text-slate border border-lightgrey'
+                        }`}
+                      >
+                        {item.status.replace('_', ' ')}
+                      </span>
+                    </td>
                     <td className="px-4 py-3 font-medium">{item.overall_score !== null ? `${item.overall_score}/5` : '—'}</td>
                     <td className="px-4 py-3 text-slate">{new Date(item.started_at).toLocaleDateString()}</td>
                     <td className="px-4 py-3 text-right space-x-3">
