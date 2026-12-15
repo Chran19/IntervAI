@@ -18,6 +18,8 @@ function InterviewSetupContent() {
   const [interviewType, setInterviewType] = useState('Technical');
   const [difficulty, setDifficulty] = useState('Intermediate');
   const [durationMinutes, setDurationMinutes] = useState(20);
+  const [focusTopic, setFocusTopic] = useState('');
+  const [targetQuestions, setTargetQuestions] = useState<number | undefined>(undefined);
   const [timedMode, setTimedMode] = useState(true);
   const [voiceMode, setVoiceMode] = useState(true);
 
@@ -33,36 +35,57 @@ function InterviewSetupContent() {
   useEffect(() => {
     const paramRole = searchParams.get('role');
     const paramJd = searchParams.get('jd');
+    const paramFocus = searchParams.get('focus_topic');
+    const paramQs = searchParams.get('questions');
+    const paramResumeId = searchParams.get('resume_id');
     if (paramRole) setJobRole(paramRole);
     if (paramJd) setJobDescription(paramJd);
+    if (paramFocus) setFocusTopic(paramFocus);
+    if (paramQs && Number.isFinite(Number(paramQs))) {
+      setTargetQuestions(Math.max(2, Math.min(10, Number(paramQs))));
+    }
 
     resumeApi.list().then((list) => {
       setResumes(list);
-      if (list[0]) setResumeId(list[0].id);
+      if (paramResumeId && list.some((r) => r.id === Number(paramResumeId))) {
+        setResumeId(Number(paramResumeId));
+      } else if (list[0]) {
+        setResumeId(list[0].id);
+      }
     });
   }, [searchParams]);
 
-  async function handleAnalyzeFit() {
+  // Debounced automatic live JD fit update whenever resume, role, or JD changes
+  useEffect(() => {
     if (!resumeId || !jobRole.trim()) return;
-    setError('');
-    setAnalyzing(true);
-    setSimResult(null);
-    try {
-      const res = await interviewApi.analyzeFit({
-        resume_id: Number(resumeId),
-        job_role: jobRole,
-        job_description: jobDescription || undefined,
-      });
-      setFitAnalysis(res);
-      if (res.missing_skills.length > 0 && !whatIfInput) {
-        setWhatIfInput(res.missing_skills.slice(0, 2).join(', '));
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to analyze fit');
-    } finally {
-      setAnalyzing(false);
-    }
-  }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setAnalyzing(true);
+      setSimResult(null);
+      interviewApi
+        .analyzeFit({
+          resume_id: Number(resumeId),
+          job_role: jobRole.trim(),
+          job_description: jobDescription.trim() || undefined,
+        })
+        .then((res) => {
+          if (cancelled) return;
+          setFitAnalysis(res);
+          if (res.missing_skills.length > 0) {
+            setWhatIfInput((prev) => prev || res.missing_skills.slice(0, 2).join(', '));
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setAnalyzing(false);
+        });
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [resumeId, jobRole, jobDescription]);
 
   async function handleSimulateWhatIf() {
     if (!resumeId || !whatIfInput.trim()) return;
@@ -103,6 +126,8 @@ function InterviewSetupContent() {
         interview_type: interviewType,
         difficulty,
         duration_minutes: durationMinutes,
+        target_questions: targetQuestions,
+        focus_topic: focusTopic.trim() || undefined,
       });
       const query = new URLSearchParams();
       if (!timedMode) query.set('timed', '0');
@@ -117,266 +142,275 @@ function InterviewSetupContent() {
   }
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="space-y-6">
       <div>
         <p className="text-xs uppercase tracking-wider text-deepolive font-semibold">Interview Configuration</p>
         <h1 className="font-heading text-2xl font-semibold">Set up a mock interview</h1>
         <p className="text-sm text-slate mt-1">
-          Select a saved resume, target role, and optional job description. Preview your skill match or run a What-If simulation before starting.
+          Configure your target role and Job Description on the left while reviewing your live skill fit on the right.
         </p>
       </div>
 
       {resumes.length === 0 ? (
-        <div className="card-editorial p-6 space-y-3">
+        <div className="card-editorial p-6 space-y-3 max-w-xl">
           <p className="text-sm text-charcoal">You need a saved resume before starting an interview.</p>
           <Link href="/resume" className="btn-primary px-4 py-2 text-sm font-medium inline-block">
             Upload PDF Resume
           </Link>
         </div>
       ) : (
-        <form onSubmit={handleStart} className="card-editorial p-6 space-y-4">
-          <div>
-            <label className="block text-xs font-medium mb-1">Resume</label>
-            <select
-              value={resumeId}
-              onChange={(e) => {
-                setResumeId(Number(e.target.value));
-                setFitAnalysis(null);
-                setSimResult(null);
-              }}
-              className="w-full rounded border border-lightgrey px-3 py-2 text-sm bg-white"
-            >
-              {resumes.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.file_name} (v{r.version})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium mb-1">Target Job Role</label>
-            <input
-              type="text"
-              required
-              value={jobRole}
-              onChange={(e) => {
-                setJobRole(e.target.value);
-                setFitAnalysis(null);
-                setSimResult(null);
-              }}
-              className="w-full rounded border border-lightgrey px-3 py-2 text-sm"
-              placeholder="e.g., Backend Developer, ML Engineer"
-            />
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              {['Backend Developer', 'Frontend Developer', 'Full Stack Developer', 'ML Engineer', 'Data Analyst'].map(
-                (preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => {
-                      setJobRole(preset);
-                      setFitAnalysis(null);
-                      setSimResult(null);
-                    }}
-                    className="text-[11px] px-2 py-0.5 rounded border border-lightgrey bg-warmwhite text-slate hover:text-charcoal"
-                  >
-                    {preset}
-                  </button>
-                ),
-              )}
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <label className="block text-xs font-medium mb-1">Interview Type</label>
-              <select
-                value={interviewType}
-                onChange={(e) => setInterviewType(e.target.value)}
-                className="w-full rounded border border-lightgrey px-3 py-2 text-sm bg-white"
-              >
-                <option value="Technical">Technical</option>
-                <option value="Project-based">Project-based</option>
-                <option value="Behavioral">Behavioral</option>
-                <option value="HR">HR</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium mb-1">Difficulty</label>
-              <select
-                value={difficulty}
-                onChange={(e) => setDifficulty(e.target.value)}
-                className="w-full rounded border border-lightgrey px-3 py-2 text-sm bg-white"
-              >
-                <option value="Beginner">Beginner</option>
-                <option value="Intermediate">Intermediate</option>
-                <option value="Advanced">Advanced</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium mb-1">Duration</label>
-              <select
-                value={durationMinutes}
-                onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                className="w-full rounded border border-lightgrey px-3 py-2 text-sm bg-white"
-              >
-                <option value={12}>12 mins (~3 Qs)</option>
-                <option value={20}>20 mins (~5 Qs)</option>
-                <option value={30}>30 mins (~8 Qs)</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium mb-1">
-              Job Description <span className="text-slate font-normal">(recommended — matches skills &amp; drives interview questions)</span>
-            </label>
-            <textarea
-              rows={4}
-              value={jobDescription}
-              onChange={(e) => {
-                setJobDescription(e.target.value);
-                setFitAnalysis(null);
-                setSimResult(null);
-              }}
-              className="w-full rounded border border-lightgrey px-3 py-2 text-sm"
-              placeholder="Paste the job description here. IntervAI extracts required skills, compares them against your resume, and tailors questions to that exact JD..."
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-5 pt-1">
-            <label className="flex items-center gap-2 text-xs text-charcoal cursor-pointer">
-              <input
-                type="checkbox"
-                checked={timedMode}
-                onChange={(e) => setTimedMode(e.target.checked)}
-                className="rounded border-lightgrey"
-              />
-              <Clock className="h-3.5 w-3.5 text-deepolive" />
-              <span>Enable countdown timer</span>
-            </label>
-            <label className="flex items-center gap-2 text-xs text-charcoal cursor-pointer">
-              <input
-                type="checkbox"
-                checked={voiceMode}
-                onChange={(e) => setVoiceMode(e.target.checked)}
-                className="rounded border-lightgrey"
-              />
-              <Mic className="h-3.5 w-3.5 text-deepolive" />
-              <span>Enable Voice Mode (Auto-read questions &amp; Speech-to-Text)</span>
-            </label>
-          </div>
-
-          {error && <p className="text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded">{error}</p>}
-
-          <div className="flex flex-wrap gap-3 pt-1">
-            <button
-              type="button"
-              onClick={handleAnalyzeFit}
-              disabled={analyzing || !resumeId}
-              className="btn-secondary px-4 py-2 text-sm font-medium inline-flex items-center gap-2"
-            >
-              <Target className="h-4 w-4 text-deepolive" />
-              <span>{analyzing ? 'Analyzing...' : 'Preview JD Skill Fit'}</span>
-            </button>
-
-            <button type="submit" disabled={loading} className="btn-primary px-5 py-2 text-sm font-medium inline-flex items-center gap-2">
-              <Play className="h-4 w-4" />
-              <span>{loading ? 'Preparing first question...' : 'Start Mock Interview'}</span>
-            </button>
-          </div>
-        </form>
-      )}
-
-      {fitAnalysis && (
-        <section className="card-editorial p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-lightgrey pb-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-deepolive" />
-              <h2 className="font-heading text-base font-semibold">Pre-Interview Fit Preview: {fitAnalysis.job_role}</h2>
-            </div>
-            <span className="bg-softsage text-deepolive text-xs font-semibold px-2.5 py-1 rounded">
-              {fitAnalysis.match_percentage}% skill match
-            </span>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 text-xs">
-            <div>
-              <p className="font-semibold text-charcoal mb-1.5">Matched Skills</p>
-              <div className="flex flex-wrap gap-1.5">
-                {fitAnalysis.matched_skills.length > 0 ? (
-                  fitAnalysis.matched_skills.map((s) => (
-                    <span key={s} className="bg-softsage text-deepolive px-2 py-0.5 rounded">
-                      {s}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-slate">None detected directly</span>
-                )}
-              </div>
-            </div>
-            <div>
-              <p className="font-semibold text-charcoal mb-1.5">Skills to Probe / Gaps</p>
-              <div className="flex flex-wrap gap-1.5">
-                {fitAnalysis.missing_skills.length > 0 ? (
-                  fitAnalysis.missing_skills.map((s) => (
-                    <span key={s} className="bg-warmwhite border border-lightgrey text-slate px-2 py-0.5 rounded">
-                      {s}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-deepolive">All target skills covered</span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* What-If Skill Simulator */}
-          <div className="pt-3 border-t border-lightgrey space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-deepolive">
-              <FlaskConical className="h-3.5 w-3.5" />
-              <span>What-If Skill Readiness Simulator</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <input
-                value={whatIfInput}
-                onChange={(e) => setWhatIfInput(e.target.value)}
-                placeholder="Skills to simulate learning (e.g. docker, redis)"
-                className="flex-1 min-w-[200px] rounded border border-lightgrey px-3 py-1.5 text-xs"
-              />
-              <button
-                type="button"
-                onClick={handleSimulateWhatIf}
-                disabled={simulating || !whatIfInput.trim()}
-                className="btn-secondary px-3 py-1.5 text-xs font-medium"
-              >
-                {simulating ? 'Simulating...' : 'Simulate Fit'}
-              </button>
-            </div>
-            {simResult && (
-              <div className="bg-softsage/40 border border-mutedlime/60 rounded p-3 text-xs flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  Readiness shifts from <strong>{simResult.score_before}%</strong> to{' '}
-                  <strong className="text-deepolive">{simResult.score_after}%</strong>
-                </span>
-                <span className="font-semibold text-deepolive">
-                  {simResult.delta >= 0 ? `+${simResult.delta}%` : `${simResult.delta}%`} impact
-                </span>
+        <div className="grid gap-6 lg:grid-cols-12 items-start">
+          {/* Left: Setup Form */}
+          <form onSubmit={handleStart} className="lg:col-span-7 card-editorial p-6 space-y-4">
+            {focusTopic && (
+              <div className="bg-softsage border border-mutedlime rounded p-3 flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2 text-deepolive">
+                  <Target className="h-4 w-4 shrink-0" />
+                  <span>
+                    <strong>Focused Drill:</strong> {focusTopic} ({targetQuestions ?? 3} targeted questions)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFocusTopic('');
+                    setTargetQuestions(undefined);
+                  }}
+                  className="text-slate hover:text-charcoal underline shrink-0"
+                >
+                  Clear drill
+                </button>
               </div>
             )}
-          </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Resume</label>
+              <select
+                value={resumeId}
+                onChange={(e) => setResumeId(Number(e.target.value))}
+                className="w-full rounded border border-lightgrey px-3 py-2 text-sm bg-white"
+              >
+                {resumes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.file_name} (v{r.version})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div className="pt-2 border-t border-lightgrey space-y-1">
-            <p className="text-xs font-semibold text-charcoal">Interview Focus</p>
-            {fitAnalysis.recommended_focus.map((item, idx) => (
-              <p key={idx} className="text-xs text-slate flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-deepolive shrink-0" />
-                <span>{item}</span>
-              </p>
-            ))}
-          </div>
-        </section>
+            <div>
+              <label className="block text-xs font-medium mb-1">Target Job Role</label>
+              <input
+                type="text"
+                required
+                value={jobRole}
+                onChange={(e) => setJobRole(e.target.value)}
+                className="w-full rounded border border-lightgrey px-3 py-2 text-sm"
+                placeholder="e.g., Backend Developer, ML Engineer"
+              />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {['Backend Developer', 'Frontend Developer', 'Full Stack Developer', 'ML Engineer', 'Data Analyst'].map(
+                  (preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setJobRole(preset)}
+                      className="text-[11px] px-2 py-0.5 rounded border border-lightgrey bg-warmwhite text-slate hover:text-charcoal"
+                    >
+                      {preset}
+                    </button>
+                  ),
+                )}
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">Interview Type</label>
+                <select
+                  value={interviewType}
+                  onChange={(e) => setInterviewType(e.target.value)}
+                  className="w-full rounded border border-lightgrey px-3 py-2 text-sm bg-white"
+                >
+                  <option value="Technical">Technical</option>
+                  <option value="Project-based">Project-based</option>
+                  <option value="Behavioral">Behavioral</option>
+                  <option value="HR">HR</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Difficulty</label>
+                <select
+                  value={difficulty}
+                  onChange={(e) => setDifficulty(e.target.value)}
+                  className="w-full rounded border border-lightgrey px-3 py-2 text-sm bg-white"
+                >
+                  <option value="Beginner">Beginner</option>
+                  <option value="Intermediate">Intermediate</option>
+                  <option value="Advanced">Advanced</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Duration</label>
+                <select
+                  value={durationMinutes}
+                  onChange={(e) => setDurationMinutes(Number(e.target.value))}
+                  className="w-full rounded border border-lightgrey px-3 py-2 text-sm bg-white"
+                >
+                  <option value={12}>12 mins (~3 Qs)</option>
+                  <option value={20}>20 mins (~5 Qs)</option>
+                  <option value={30}>30 mins (~8 Qs)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Job Description <span className="text-slate font-normal">(recommended — aligns skills &amp; questions)</span>
+              </label>
+              <textarea
+                rows={4}
+                value={jobDescription}
+                onChange={(e) => setJobDescription(e.target.value)}
+                className="w-full rounded border border-lightgrey px-3 py-2 text-sm"
+                placeholder="Paste the job description here. IntervAI automatically extracts required skills, compares them against your resume, and tailors questions to this JD..."
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-5 pt-1">
+              <label className="flex items-center gap-2 text-xs text-charcoal cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={timedMode}
+                  onChange={(e) => setTimedMode(e.target.checked)}
+                  className="rounded border-lightgrey"
+                />
+                <Clock className="h-3.5 w-3.5 text-deepolive" />
+                <span>Enable countdown timer</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs text-charcoal cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={voiceMode}
+                  onChange={(e) => setVoiceMode(e.target.checked)}
+                  className="rounded border-lightgrey"
+                />
+                <Mic className="h-3.5 w-3.5 text-deepolive" />
+                <span>Enable Voice Mode (TTS &amp; STT)</span>
+              </label>
+            </div>
+
+            {error && <p className="text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded">{error}</p>}
+
+            <div className="pt-1">
+              <button type="submit" disabled={loading} className="w-full sm:w-auto btn-primary px-6 py-2.5 text-sm font-medium inline-flex items-center justify-center gap-2">
+                <Play className="h-4 w-4" />
+                <span>{loading ? 'Preparing first question...' : 'Start Mock Interview'}</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Right: Live Auto-Updating Fit & What-If Panel */}
+          <aside className="lg:col-span-5 card-editorial p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-lightgrey pb-3">
+              <div className="flex items-center gap-2">
+                <Target className="h-4 w-4 text-deepolive" />
+                <h2 className="font-heading text-base font-semibold">Live JD Skill Fit</h2>
+              </div>
+              {analyzing ? (
+                <span className="text-xs text-slate">Updating...</span>
+              ) : fitAnalysis ? (
+                <span className="bg-softsage text-deepolive text-xs font-semibold px-2.5 py-1 rounded">
+                  {fitAnalysis.match_percentage}% match
+                </span>
+              ) : null}
+            </div>
+
+            {!fitAnalysis ? (
+              <p className="text-xs text-slate">Calculating resume-to-role skill alignment...</p>
+            ) : (
+              <>
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <p className="font-semibold text-charcoal mb-1.5">Matched Skills ({fitAnalysis.matched_skills.length})</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {fitAnalysis.matched_skills.length > 0 ? (
+                        fitAnalysis.matched_skills.map((s) => (
+                          <span key={s} className="bg-softsage text-deepolive px-2 py-0.5 rounded">
+                            {s}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-slate">None matched directly yet</span>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-charcoal mb-1.5">Gaps / Topics to Probe ({fitAnalysis.missing_skills.length})</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {fitAnalysis.missing_skills.length > 0 ? (
+                        fitAnalysis.missing_skills.map((s) => (
+                          <span key={s} className="bg-warmwhite border border-lightgrey text-slate px-2 py-0.5 rounded">
+                            {s}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-deepolive">All detected skills covered</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* What-If Simulator */}
+                <div className="pt-3 border-t border-lightgrey space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-deepolive">
+                    <FlaskConical className="h-3.5 w-3.5" />
+                    <span>What-If Readiness Simulator</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      value={whatIfInput}
+                      onChange={(e) => setWhatIfInput(e.target.value)}
+                      placeholder="e.g. docker, redis"
+                      className="flex-1 rounded border border-lightgrey px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSimulateWhatIf}
+                      disabled={simulating || !whatIfInput.trim()}
+                      className="btn-secondary px-3 py-1.5 text-xs font-medium"
+                    >
+                      {simulating ? '...' : 'Simulate'}
+                    </button>
+                  </div>
+                  {simResult && (
+                    <div className="bg-softsage/40 border border-mutedlime/60 rounded p-2.5 text-xs flex items-center justify-between">
+                      <span>
+                        Fit shifts: <strong>{simResult.score_before}%</strong> →{' '}
+                        <strong className="text-deepolive">{simResult.score_after}%</strong>
+                      </span>
+                      <span className="font-semibold text-deepolive">
+                        {simResult.delta >= 0 ? `+${simResult.delta}%` : `${simResult.delta}%`}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-lightgrey space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-charcoal">
+                    <Sparkles className="h-3.5 w-3.5 text-deepolive" />
+                    <span>AI Interviewer Focus</span>
+                  </div>
+                  {fitAnalysis.recommended_focus.map((item, idx) => (
+                    <p key={idx} className="text-xs text-slate flex items-start gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-deepolive shrink-0 mt-0.5" />
+                      <span>{item}</span>
+                    </p>
+                  ))}
+                </div>
+              </>
+            )}
+          </aside>
+        </div>
       )}
     </div>
   );

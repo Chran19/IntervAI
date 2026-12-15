@@ -2,7 +2,21 @@
 
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Bookmark, Clock, Code2, FileText, Flag, LogOut, Mic, MicOff, Send, Volume2, VolumeX } from 'lucide-react';
+import {
+  Bookmark,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Code2,
+  FileText,
+  Flag,
+  LogOut,
+  Mic,
+  MicOff,
+  Send,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { useVoiceInterview } from '@/components/interview/useVoiceInterview';
 import { AppShell } from '@/components/layout/AppShell';
 import { interviewApi } from '@/services/api';
@@ -32,12 +46,14 @@ export default function InterviewRoomPage() {
   const [answerText, setAnswerText] = useState('');
   const [answerMode, setAnswerMode] = useState<'prose' | 'code'>('prose');
   const [codeLang, setCodeLang] = useState('python');
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [readyToFinish, setReadyToFinish] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [timerDismissed, setTimerDismissed] = useState(false);
   const [autoRead, setAutoRead] = useState(searchParams.get('voice') === '1');
   const [handsFree, setHandsFree] = useState(false);
   const [speechRate, setSpeechRate] = useState(1.0);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitStage, setSubmitStage] = useState('');
   const [finishing, setFinishing] = useState(false);
   const [error, setError] = useState('');
   const lastSpokenQuestionIdRef = useRef<number | null>(null);
@@ -68,6 +84,24 @@ export default function InterviewRoomPage() {
     if (!Number.isFinite(sessionId)) return;
     loadSession().catch((err) => setError(err instanceof Error ? err.message : 'Unable to load interview'));
   }, [sessionId]);
+
+  // Restore / auto-save answer draft per (sessionId, questionId)
+  useEffect(() => {
+    if (!currentQuestion || typeof window === 'undefined') return;
+    const key = `intervai_draft_${sessionId}_${currentQuestion.id}`;
+    const saved = localStorage.getItem(key);
+    if (saved) setAnswerText(saved);
+  }, [sessionId, currentQuestion?.id]);
+
+  useEffect(() => {
+    if (!currentQuestion || typeof window === 'undefined') return;
+    const key = `intervai_draft_${sessionId}_${currentQuestion.id}`;
+    if (answerText) {
+      localStorage.setItem(key, answerText);
+    } else {
+      localStorage.removeItem(key);
+    }
+  }, [sessionId, currentQuestion?.id, answerText]);
 
   useEffect(() => {
     if (!timedEnabled || !session?.started_at || !session?.duration_minutes) return;
@@ -114,20 +148,28 @@ export default function InterviewRoomPage() {
     if (voice.isListening) voice.stopListening();
     voice.stopSpeaking();
     setError('');
-    setSubmitting(true);
+    setSubmitStage('Grading response against RAG rubric...');
 
     const formattedPayload =
       answerMode === 'code' ? `\`\`\`${codeLang}\n${answerText.trim()}\n\`\`\`` : answerText.trim();
 
+    const stageTimer = window.setTimeout(() => {
+      setSubmitStage('Preparing adaptive next question...');
+    }, 1500);
+
     try {
       const res = await interviewApi.submitAnswer(sessionId, currentQuestion.id, formattedPayload);
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem(`intervai_draft_${sessionId}_${currentQuestion.id}`);
+      }
       setAnswerText('');
       setReadyToFinish(res.ready_to_finish);
       await loadSession();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit answer');
     } finally {
-      setSubmitting(false);
+      window.clearTimeout(stageTimer);
+      setSubmitStage('');
     }
   }
 
@@ -153,10 +195,11 @@ export default function InterviewRoomPage() {
   }
 
   const completedTurns = turns.filter((t) => t.answer !== null);
+  const submitting = Boolean(submitStage);
 
   return (
     <AppShell>
-      <div className="max-w-3xl space-y-6">
+      <div className="max-w-3xl space-y-5">
         {session && (
           <header className="card-editorial p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
@@ -166,7 +209,7 @@ export default function InterviewRoomPage() {
               <h1 className="font-heading text-xl font-semibold">{session.job_role}</h1>
             </div>
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
-              {timedEnabled && remainingSeconds !== null && (
+              {timedEnabled && !timerDismissed && remainingSeconds !== null && (
                 <span
                   className={`px-2.5 py-1 rounded font-medium inline-flex items-center gap-1 border tabular-nums ${
                     remainingSeconds < 120
@@ -204,33 +247,37 @@ export default function InterviewRoomPage() {
           </header>
         )}
 
-        {completedTurns.length > 0 && (
-          <section className="space-y-3">
-            <h2 className="text-xs uppercase tracking-wider text-slate font-semibold">Previous Questions</h2>
-            {completedTurns.map((t) => (
-              <div key={t.question.id} className="card-editorial p-4 space-y-2 bg-white/70">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold text-deepolive">
-                    Q{t.question.sequence_number} {t.question.is_followup ? '(Follow-up)' : ''}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => handleBookmark(t.question.id)}
-                    className={`p-1 rounded ${t.question.is_bookmarked ? 'text-deepolive' : 'text-slate hover:text-charcoal'}`}
-                    title="Bookmark question"
-                  >
-                    <Bookmark className={`h-3.5 w-3.5 ${t.question.is_bookmarked ? 'fill-current' : ''}`} />
-                  </button>
-                </div>
-                <p className="text-sm font-medium text-charcoal">{t.question.question_text}</p>
-                <p className="text-sm text-slate border-l-2 border-mutedlime pl-3 whitespace-pre-wrap">{t.answer?.answer_text}</p>
-              </div>
-            ))}
-          </section>
+        {/* Non-blocking Timer Expiry Banner */}
+        {timedEnabled && !timerDismissed && remainingSeconds === 0 && !readyToFinish && (
+          <div className="card-editorial p-4 bg-amber-50 border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span className="text-amber-900 font-medium">
+              Your target interview duration has elapsed. You can wrap up now or continue untimed.
+            </span>
+            <div className="flex gap-2">
+              {completedTurns.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleFinish}
+                  disabled={finishing}
+                  className="btn-primary px-3 py-1.5 text-xs font-medium"
+                >
+                  {finishing ? 'Grading...' : 'Finish & Grade Now'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setTimerDismissed(true)}
+                className="btn-secondary px-3 py-1.5 text-xs font-medium"
+              >
+                Continue Untimed
+              </button>
+            </div>
+          </div>
         )}
 
         {error && <p className="text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded">{error}</p>}
 
+        {/* Active Question First (Distraction-Free Focus) */}
         {readyToFinish ? (
           <section className="card-editorial p-6 space-y-4">
             <h2 className="font-heading text-lg font-semibold">Interview Questions Complete</h2>
@@ -355,7 +402,6 @@ export default function InterviewRoomPage() {
                   )}
                 </div>
 
-                {/* Prose vs Code Mode Toggle */}
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -408,26 +454,67 @@ export default function InterviewRoomPage() {
                 placeholder={
                   answerMode === 'code'
                     ? `Write your ${codeLang} solution and explain time/space complexity...`
-                    : 'Write or speak your response clearly as you would explain it in an interview...'
+                    : 'Write or speak your response clearly as you would explain it in an interview (draft auto-saved)...'
                 }
                 className={`w-full rounded border border-lightgrey px-3 py-2.5 text-sm focus:outline-none focus:border-deepolive ${
                   answerMode === 'code' ? 'font-mono text-xs bg-warmwhite/60' : ''
                 }`}
               />
-              <div className="flex justify-end">
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] text-slate">
+                  {submitStage ? submitStage : answerText ? 'Draft auto-saved locally' : ''}
+                </span>
                 <button
                   type="submit"
                   disabled={submitting || voice.isTranscribing || !answerText.trim()}
                   className="btn-primary px-5 py-2 text-sm font-medium inline-flex items-center gap-2"
                 >
                   <Send className="h-3.5 w-3.5" />
-                  <span>{submitting ? 'Evaluating & preparing next...' : 'Submit Answer'}</span>
+                  <span>{submitting ? 'Processing...' : 'Submit Answer'}</span>
                 </button>
               </div>
             </form>
           </section>
         ) : (
           <p className="text-sm text-slate">Loading interview room...</p>
+        )}
+
+        {/* Collapsible Transcript Drawer */}
+        {completedTurns.length > 0 && (
+          <section className="card-editorial overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setTranscriptOpen((v) => !v)}
+              className="w-full px-5 py-3 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate hover:text-charcoal bg-warmwhite/60"
+            >
+              <span>Previous Questions Transcript ({completedTurns.length})</span>
+              {transcriptOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+            {transcriptOpen && (
+              <div className="p-4 space-y-3 border-t border-lightgrey">
+                {completedTurns.map((t) => (
+                  <div key={t.question.id} className="border border-lightgrey rounded p-3.5 space-y-1.5 bg-white">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold text-deepolive">
+                        Q{t.question.sequence_number} {t.question.is_followup ? '(Follow-up)' : ''}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleBookmark(t.question.id)}
+                        className={`p-1 rounded ${t.question.is_bookmarked ? 'text-deepolive' : 'text-slate hover:text-charcoal'}`}
+                        title="Bookmark question"
+                      >
+                        <Bookmark className={`h-3.5 w-3.5 ${t.question.is_bookmarked ? 'fill-current' : ''}`} />
+                      </button>
+                    </div>
+                    <p className="text-sm font-medium text-charcoal">{t.question.question_text}</p>
+                    <p className="text-xs text-slate border-l-2 border-mutedlime pl-3 whitespace-pre-wrap">{t.answer?.answer_text}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         )}
       </div>
     </AppShell>
