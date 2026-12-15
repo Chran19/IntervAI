@@ -110,7 +110,7 @@ Candidates upload their resume once, review or edit all 12 extracted sections, o
       <p align="center"><i>Interview setup with role presets, Job Description matching, timer, and Voice Mode</i></p>
     </td>
     <td width="50%">
-      <img src="Screenshots/reports-3.png" alt="Evaluation Report" />
+      <img src="Screenshots/reports-5.png" alt="Evaluation Report" />
       <p align="center"><i>Evaluation Report with 5-dimension radar chart, Coach roadmap, model answers, and late bookmarking</i></p>
     </td>
   </tr>
