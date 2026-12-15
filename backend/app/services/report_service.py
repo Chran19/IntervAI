@@ -121,6 +121,10 @@ def build_report_response(session: InterviewSession, report: InterviewReport) ->
     return InterviewReportOut(
         id=report.id,
         session_id=report.session_id,
+        resume_id=session.resume_id,
+        job_role=session.job_role,
+        interview_type=session.interview_type,
+        focus_topic=session.focus_topic,
         overall_score=report.overall_score,
         competency_data=report.competency_data,
         strengths=report.strengths,

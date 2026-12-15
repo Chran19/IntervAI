@@ -51,6 +51,7 @@ def generate_next_question(
     previous_turns: list[dict[str, Any]],
     rag_chunks: list[RetrievedChunk],
     last_evaluation: dict[str, Any] | None = None,
+    focus_topic: str | None = None,
 ) -> InterviewerDecision:
     """Invoke Groq reasoning model to produce the next interview question."""
     client = get_llm_client()
@@ -72,6 +73,7 @@ def generate_next_question(
         "job_description": (job_description or "")[:2000],
         "interview_type": interview_type,
         "target_difficulty": difficulty,
+        "focus_drill_topic": focus_topic,
         "question_number": sequence_number,
         "total_questions": target_questions,
         "candidate_profile": {
@@ -93,6 +95,7 @@ def generate_next_question(
         '{"question_text": string, "category": string, "difficulty": "Beginner|Intermediate|Advanced", "is_followup": boolean}\n\n'
         "Rules:\n"
         "- Ask ONE focused question.\n"
+        "- If focus_drill_topic is provided, keep this entire drill strictly focused on testing and deepening that exact topic.\n"
         "- If job_description is provided, prioritize skills, tools, and responsibilities explicitly requested in the job_description compared against the candidate_profile.\n"
         "- If last_evaluation_signal recommends 'followup' or 'redirect', ask a targeted follow-up on the prior answer.\n"
         "- Otherwise move to an uncovered skill, project, or job requirement.\n"

@@ -27,6 +27,8 @@ class InterviewStartRequest(BaseModel):
     interview_type: InterviewType = "Technical"
     difficulty: DifficultyLevel = "Intermediate"
     duration_minutes: int = Field(default=20, ge=5, le=90)
+    target_questions: int | None = Field(default=None, ge=2, le=10)
+    focus_topic: str | None = Field(default=None, max_length=255)
 
 
 class QuestionOut(BaseModel):
@@ -112,6 +114,7 @@ class EvaluationOut(BaseModel):
     missing_points: list[str] = Field(default_factory=list)
     strengths: list[str] = Field(default_factory=list)
     feedback: str
+    rag_sources: list[str] = Field(default_factory=list)
     recommended_next_action: str = "continue"
 
     model_config = {"from_attributes": True}
@@ -129,6 +132,7 @@ class InterviewSessionOut(BaseModel):
     job_description: str | None
     interview_type: str
     difficulty: str
+    focus_topic: str | None = None
     duration_minutes: int
     target_questions: int
     current_question_number: int
@@ -178,6 +182,10 @@ class TurnReviewOut(BaseModel):
 class InterviewReportOut(BaseModel):
     id: int
     session_id: int
+    resume_id: int | None = None
+    job_role: str = ""
+    interview_type: str = "Technical"
+    focus_topic: str | None = None
     overall_score: float
     competency_data: dict[str, float]
     strengths: list[str]

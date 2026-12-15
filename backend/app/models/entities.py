@@ -70,6 +70,7 @@ class InterviewSession(Base):
     job_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     interview_type: Mapped[str] = mapped_column(String(64), nullable=False)
     difficulty: Mapped[str] = mapped_column(String(32), nullable=False)
+    focus_topic: Mapped[str | None] = mapped_column(String(255), nullable=True)
     duration_minutes: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
     target_questions: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
     current_question_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
@@ -150,6 +151,7 @@ class Evaluation(Base):
     missing_points: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     strengths: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     feedback: Mapped[str] = mapped_column(Text, nullable=False)
+    rag_sources: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     recommended_next_action: Mapped[str] = mapped_column(String(64), default="continue", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 

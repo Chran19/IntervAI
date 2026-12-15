@@ -29,11 +29,22 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     inspector = inspect(engine)
-    if "interview_questions" in inspector.get_table_names():
+    tables = set(inspector.get_table_names())
+    if "interview_questions" in tables:
         cols = {col["name"] for col in inspector.get_columns("interview_questions")}
         if "is_bookmarked" not in cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE interview_questions ADD COLUMN is_bookmarked BOOLEAN NOT NULL DEFAULT 0"))
+    if "interview_sessions" in tables:
+        cols = {col["name"] for col in inspector.get_columns("interview_sessions")}
+        if "focus_topic" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE interview_sessions ADD COLUMN focus_topic VARCHAR(255)"))
+    if "evaluations" in tables:
+        cols = {col["name"] for col in inspector.get_columns("evaluations")}
+        if "rag_sources" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE evaluations ADD COLUMN rag_sources JSON NOT NULL DEFAULT '[]'"))
 
 
 def get_db() -> Generator[Session, None, None]:
