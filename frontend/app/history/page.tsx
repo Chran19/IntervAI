@@ -16,6 +16,8 @@ export default function HistoryPage() {
   const [statusFilter, setStatusFilter] = useState<(typeof STATUS_FILTERS)[number]>('all');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [compareIds, setCompareIds] = useState<number[]>([]);
   const [compareReports, setCompareReports] = useState<[InterviewReport, InterviewReport] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -60,6 +62,9 @@ export default function HistoryPage() {
   });
 
   const compared = items.filter((i) => compareIds.includes(i.id));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedItems = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <AppShell>
@@ -165,22 +170,42 @@ export default function HistoryPage() {
           </section>
         )}
 
-        {/* Filter Pills */}
-        <div className="flex flex-wrap gap-2">
-          {STATUS_FILTERS.map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1 rounded text-xs font-medium capitalize border transition-colors ${
-                statusFilter === st
-                  ? 'bg-softsage text-deepolive border-mutedlime'
-                  : 'bg-white text-slate border-lightgrey hover:text-charcoal'
-              }`}
+        {/* Filter Pills & Page Size */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            {STATUS_FILTERS.map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => {
+                  setStatusFilter(st);
+                  setPage(1);
+                }}
+                className={`px-3 py-1 rounded text-xs font-medium capitalize border transition-colors ${
+                  statusFilter === st
+                    ? 'bg-softsage text-deepolive border-mutedlime'
+                    : 'bg-white text-slate border-lightgrey hover:text-charcoal'
+                }`}
+              >
+                {st.replace('_', ' ')}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2 text-xs text-slate">
+            <span>Rows per page:</span>
+            <select
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              className="rounded border border-lightgrey bg-white px-2 py-1 text-xs text-charcoal focus:outline-none focus:border-deepolive"
             >
-              {st.replace('_', ' ')}
-            </button>
-          ))}
+              <option value={10}>10</option>
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+            </select>
+          </div>
         </div>
 
         <section className="card-editorial overflow-x-auto">
@@ -201,7 +226,7 @@ export default function HistoryPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-lightgrey">
-                {filtered.map((item) => (
+                {paginatedItems.map((item) => (
                   <tr key={item.id} className="hover:bg-warmwhite/60 transition-colors">
                     <td className="px-4 py-3 font-medium">{item.job_role}</td>
                     <td className="px-4 py-3 text-slate">{item.interview_type} · {item.difficulty}</td>
@@ -249,6 +274,38 @@ export default function HistoryPage() {
             </table>
           )}
         </section>
+
+        {filtered.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate">
+            <span>
+              Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} of{' '}
+              {filtered.length} interview{filtered.length === 1 ? '' : 's'}
+            </span>
+            {totalPages > 1 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="btn-secondary px-3 py-1 disabled:opacity-50"
+                >
+                  Previous
+                </button>
+                <span className="font-medium text-charcoal">
+                  Page {safePage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="btn-secondary px-3 py-1 disabled:opacity-50"
+                >
+                  Next
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </AppShell>
   );

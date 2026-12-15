@@ -8,11 +8,14 @@ import {
   ChevronUp,
   Clock,
   Code2,
+  Columns2,
   FileText,
   Flag,
   LogOut,
   Mic,
   MicOff,
+  Radio,
+  RotateCcw,
   Send,
   Volume2,
   VolumeX,
@@ -44,7 +47,8 @@ export default function InterviewRoomPage() {
   const [turns, setTurns] = useState<Array<{ question: InterviewQuestion; answer: { answer_text: string } | null }>>([]);
   const [currentQuestion, setCurrentQuestion] = useState<InterviewQuestion | null>(null);
   const [answerText, setAnswerText] = useState('');
-  const [answerMode, setAnswerMode] = useState<'prose' | 'code'>('prose');
+  const [codeText, setCodeText] = useState('');
+  const [answerMode, setAnswerMode] = useState<'prose' | 'code' | 'split'>('prose');
   const [codeLang, setCodeLang] = useState('python');
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [readyToFinish, setReadyToFinish] = useState(false);
@@ -85,12 +89,15 @@ export default function InterviewRoomPage() {
     loadSession().catch((err) => setError(err instanceof Error ? err.message : 'Unable to load interview'));
   }, [sessionId]);
 
-  // Restore / auto-save answer draft per (sessionId, questionId)
+  // Restore / auto-save answer & code drafts per (sessionId, questionId)
   useEffect(() => {
     if (!currentQuestion || typeof window === 'undefined') return;
     const key = `intervai_draft_${sessionId}_${currentQuestion.id}`;
+    const codeKey = `intervai_draft_code_${sessionId}_${currentQuestion.id}`;
     const saved = localStorage.getItem(key);
+    const savedCode = localStorage.getItem(codeKey);
     if (saved) setAnswerText(saved);
+    if (savedCode) setCodeText(savedCode);
   }, [sessionId, currentQuestion?.id]);
 
   useEffect(() => {
@@ -102,6 +109,16 @@ export default function InterviewRoomPage() {
       localStorage.removeItem(key);
     }
   }, [sessionId, currentQuestion?.id, answerText]);
+
+  useEffect(() => {
+    if (!currentQuestion || typeof window === 'undefined') return;
+    const codeKey = `intervai_draft_code_${sessionId}_${currentQuestion.id}`;
+    if (codeText) {
+      localStorage.setItem(codeKey, codeText);
+    } else {
+      localStorage.removeItem(codeKey);
+    }
+  }, [sessionId, currentQuestion?.id, codeText]);
 
   useEffect(() => {
     if (!timedEnabled || !session?.started_at || !session?.duration_minutes) return;
@@ -128,6 +145,27 @@ export default function InterviewRoomPage() {
     });
   }, [autoRead, currentQuestion, handsFree, speechRate, voice]);
 
+  const handleReplayQuestion = useCallback(() => {
+    if (!currentQuestion || !voice.ttsSupported) return;
+    voice.speak(currentQuestion.question_text, speechRate, () => {
+      if (handsFree) {
+        voice.startListening();
+      }
+    });
+  }, [currentQuestion, handsFree, speechRate, voice]);
+
+  // Keyboard shortcut Alt+R to replay active question aloud
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        handleReplayQuestion();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleReplayQuestion]);
+
   async function handleBookmark(questionId: number) {
     try {
       const updated = await interviewApi.bookmarkQuestion(sessionId, questionId);
@@ -144,14 +182,24 @@ export default function InterviewRoomPage() {
 
   async function handleSubmitAnswer(e: FormEvent) {
     e.preventDefault();
-    if (!currentQuestion || !answerText.trim()) return;
+    const proseTrimmed = answerText.trim();
+    const codeTrimmed = codeText.trim();
+    if (!currentQuestion) return;
+    if (answerMode === 'split' ? !proseTrimmed && !codeTrimmed : !proseTrimmed) return;
     if (voice.isListening) voice.stopListening();
     voice.stopSpeaking();
     setError('');
     setSubmitStage('Grading response against RAG rubric...');
 
-    const formattedPayload =
-      answerMode === 'code' ? `\`\`\`${codeLang}\n${answerText.trim()}\n\`\`\`` : answerText.trim();
+    let formattedPayload = proseTrimmed;
+    if (answerMode === 'code') {
+      formattedPayload = `\`\`\`${codeLang}\n${proseTrimmed}\n\`\`\``;
+    } else if (answerMode === 'split') {
+      const parts: string[] = [];
+      if (proseTrimmed) parts.push(proseTrimmed);
+      if (codeTrimmed) parts.push(`\`\`\`${codeLang}\n${codeTrimmed}\n\`\`\``);
+      formattedPayload = parts.join('\n\n');
+    }
 
     const stageTimer = window.setTimeout(() => {
       setSubmitStage('Preparing adaptive next question...');
@@ -161,8 +209,10 @@ export default function InterviewRoomPage() {
       const res = await interviewApi.submitAnswer(sessionId, currentQuestion.id, formattedPayload);
       if (typeof window !== 'undefined') {
         localStorage.removeItem(`intervai_draft_${sessionId}_${currentQuestion.id}`);
+        localStorage.removeItem(`intervai_draft_code_${sessionId}_${currentQuestion.id}`);
       }
       setAnswerText('');
+      setCodeText('');
       setReadyToFinish(res.ready_to_finish);
       await loadSession();
     } catch (err) {
@@ -196,10 +246,21 @@ export default function InterviewRoomPage() {
 
   const completedTurns = turns.filter((t) => t.answer !== null);
   const submitting = Boolean(submitStage);
+  const voicePhaseLabel = voice.isTranscribing
+    ? 'Transcribing audio via Whisper...'
+    : voice.isSpeaking
+      ? handsFree
+        ? 'Speaking question -> Listening next'
+        : 'Speaking question aloud...'
+      : voice.isListening
+        ? 'Listening to your answer...'
+        : handsFree
+          ? 'Hands-free active (Speak after prompt)'
+          : null;
 
   return (
     <AppShell>
-      <div className="max-w-3xl space-y-5">
+      <div className={`${answerMode === 'split' ? 'max-w-5xl' : 'max-w-3xl'} space-y-5 transition-all`}>
         {session && (
           <header className="card-editorial p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
@@ -305,7 +366,7 @@ export default function InterviewRoomPage() {
                       onClick={() =>
                         voice.isSpeaking
                           ? voice.stopSpeaking()
-                          : voice.speak(currentQuestion.question_text, speechRate)
+                          : handleReplayQuestion()
                       }
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
                         voice.isSpeaking
@@ -315,6 +376,15 @@ export default function InterviewRoomPage() {
                     >
                       {voice.isSpeaking ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
                       <span>{voice.isSpeaking ? 'Stop Audio' : 'Read Aloud'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleReplayQuestion}
+                      title="Replay active question aloud (Alt+R)"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-lightgrey text-slate hover:text-charcoal"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Replay (Alt+R)</span>
                     </button>
                     <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
                       <input type="checkbox" checked={autoRead} onChange={(e) => setAutoRead(e.target.checked)} />
@@ -425,7 +495,18 @@ export default function InterviewRoomPage() {
                   >
                     <Code2 className="h-3 w-3" /> Code
                   </button>
-                  {answerMode === 'code' && (
+                  <button
+                    type="button"
+                    onClick={() => setAnswerMode('split')}
+                    className={`px-2 py-1 rounded text-[11px] inline-flex items-center gap-1 border ${
+                      answerMode === 'split'
+                        ? 'bg-softsage text-deepolive border-mutedlime'
+                        : 'bg-white text-slate border-lightgrey'
+                    }`}
+                  >
+                    <Columns2 className="h-3 w-3" /> Prose + Code
+                  </button>
+                  {(answerMode === 'code' || answerMode === 'split') && (
                     <select
                       value={codeLang}
                       onChange={(e) => setCodeLang(e.target.value)}
@@ -442,32 +523,72 @@ export default function InterviewRoomPage() {
                 </div>
               </div>
 
+              {voicePhaseLabel && (
+                <div className="flex items-center gap-2 text-xs bg-softsage/60 border border-mutedlime/70 text-deepolive px-3 py-1.5 rounded">
+                  <Radio className={`h-3.5 w-3.5 shrink-0 ${voice.isListening || voice.isSpeaking ? 'animate-pulse' : ''}`} />
+                  <span className="font-medium">{voicePhaseLabel}</span>
+                </div>
+              )}
+
               {voice.isListening && voice.interimText && (
                 <p className="text-xs text-slate italic px-1">Hearing: &quot;{voice.interimText}&quot;</p>
               )}
 
-              <textarea
-                rows={answerMode === 'code' ? 9 : 6}
-                required
-                value={answerText}
-                onChange={(e) => setAnswerText(e.target.value)}
-                placeholder={
-                  answerMode === 'code'
-                    ? `Write your ${codeLang} solution and explain time/space complexity...`
-                    : 'Write or speak your response clearly as you would explain it in an interview (draft auto-saved)...'
-                }
-                className={`w-full rounded border border-lightgrey px-3 py-2.5 text-sm focus:outline-none focus:border-deepolive ${
-                  answerMode === 'code' ? 'font-mono text-xs bg-warmwhite/60' : ''
-                }`}
-              />
+              {answerMode === 'split' ? (
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-slate">
+                      Explanation &amp; Complexity (voice appends here)
+                    </label>
+                    <textarea
+                      rows={9}
+                      value={answerText}
+                      onChange={(e) => setAnswerText(e.target.value)}
+                      placeholder="Explain your approach, edge cases, and Big-O time/space complexity..."
+                      className="w-full rounded border border-lightgrey px-3 py-2.5 text-sm focus:outline-none focus:border-deepolive"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-slate">
+                      Solution Code ({codeLang})
+                    </label>
+                    <textarea
+                      rows={9}
+                      value={codeText}
+                      onChange={(e) => setCodeText(e.target.value)}
+                      placeholder={`Write your ${codeLang} implementation here...`}
+                      className="w-full rounded border border-lightgrey px-3 py-2.5 font-mono text-xs bg-warmwhite/60 focus:outline-none focus:border-deepolive"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <textarea
+                  rows={answerMode === 'code' ? 9 : 6}
+                  required
+                  value={answerText}
+                  onChange={(e) => setAnswerText(e.target.value)}
+                  placeholder={
+                    answerMode === 'code'
+                      ? `Write your ${codeLang} solution and explain time/space complexity...`
+                      : 'Write or speak your response clearly as you would explain it in an interview (draft auto-saved)...'
+                  }
+                  className={`w-full rounded border border-lightgrey px-3 py-2.5 text-sm focus:outline-none focus:border-deepolive ${
+                    answerMode === 'code' ? 'font-mono text-xs bg-warmwhite/60' : ''
+                  }`}
+                />
+              )}
 
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[11px] text-slate">
-                  {submitStage ? submitStage : answerText ? 'Draft auto-saved locally' : ''}
+                  {submitStage ? submitStage : answerText || codeText ? 'Draft auto-saved locally' : ''}
                 </span>
                 <button
                   type="submit"
-                  disabled={submitting || voice.isTranscribing || !answerText.trim()}
+                  disabled={
+                    submitting ||
+                    voice.isTranscribing ||
+                    (answerMode === 'split' ? !answerText.trim() && !codeText.trim() : !answerText.trim())
+                  }
                   className="btn-primary px-5 py-2 text-sm font-medium inline-flex items-center gap-2"
                 >
                   <Send className="h-3.5 w-3.5" />

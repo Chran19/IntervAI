@@ -26,6 +26,8 @@ export default function BookmarksPage() {
   const [cardIndex, setCardIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [selfDraft, setSelfDraft] = useState('');
+  const [browsePage, setBrowsePage] = useState(1);
+  const [browsePageSize, setBrowsePageSize] = useState(10);
 
   useEffect(() => {
     interviewApi
@@ -51,6 +53,9 @@ export default function BookmarksPage() {
 
   const safeIndex = filtered.length > 0 ? Math.min(cardIndex, filtered.length - 1) : 0;
   const currentCard = filtered[safeIndex] ?? null;
+  const browseTotalPages = Math.max(1, Math.ceil(filtered.length / browsePageSize));
+  const safeBrowsePage = Math.min(browsePage, browseTotalPages);
+  const paginatedBrowse = filtered.slice((safeBrowsePage - 1) * browsePageSize, safeBrowsePage * browsePageSize);
 
   function stepCard(delta: number) {
     if (filtered.length === 0) return;
@@ -232,7 +237,29 @@ export default function BookmarksPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            {filtered.map((item) => (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate">
+              <span>
+                Showing {(safeBrowsePage - 1) * browsePageSize + 1}–{Math.min(safeBrowsePage * browsePageSize, filtered.length)} of{' '}
+                {filtered.length} bookmark{filtered.length === 1 ? '' : 's'}
+              </span>
+              <div className="flex items-center gap-2">
+                <span>Per page:</span>
+                <select
+                  value={browsePageSize}
+                  onChange={(e) => {
+                    setBrowsePageSize(Number(e.target.value));
+                    setBrowsePage(1);
+                  }}
+                  className="rounded border border-lightgrey bg-white px-2 py-1 text-xs text-charcoal focus:outline-none focus:border-deepolive"
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                </select>
+              </div>
+            </div>
+
+            {paginatedBrowse.map((item) => (
               <article key={item.question_id} className="card-editorial p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs">
@@ -275,6 +302,30 @@ export default function BookmarksPage() {
                 )}
               </article>
             ))}
+
+            {browseTotalPages > 1 && (
+              <div className="flex items-center justify-end gap-2 text-xs pt-2">
+                <button
+                  type="button"
+                  disabled={safeBrowsePage <= 1}
+                  onClick={() => setBrowsePage((p) => Math.max(1, p - 1))}
+                  className="btn-secondary px-3 py-1 disabled:opacity-50"
+                >
+                  Previous
+                </button>
+                <span className="font-medium text-charcoal">
+                  Page {safeBrowsePage} of {browseTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeBrowsePage >= browseTotalPages}
+                  onClick={() => setBrowsePage((p) => Math.min(browseTotalPages, p + 1))}
+                  className="btn-secondary px-3 py-1 disabled:opacity-50"
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
