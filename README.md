@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="Screenshots/intervai-logo.jpg" width="84" alt="IntervAI Logo" />
+
 # IntervAI
 
 ### AI-Powered Mock Interview Platform with RAG, Sequential AI Agents & Voice Mode
@@ -12,7 +14,7 @@ IntervAI is a personalized mock interview preparation platform that parses your 
 
 <br />
 
-**Developed by Choudhary Ranjeet Motaram** · [![GitHub](https://img.shields.io/badge/GitHub-Chran19-181717?style=flat&logo=github)](https://github.com/Chran19)
+**Developed by Choudhary Ranjeet Motaram** · [![GitHub](https://img.shields.io/badge/GitHub-Chran19-181717?style=flat&logo=github)](https://github.com/Chran19) · [AI/ML Theory](documentation/AIML_THEORY.md)
 
 </div>
 

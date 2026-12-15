@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -9,7 +10,6 @@ import {
   Briefcase,
   FileText,
   History,
-  Home,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -102,10 +102,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen flex flex-col md:flex-row bg-warmwhite text-charcoal">
       {/* Mobile Header */}
       <div className="md:hidden border-b border-lightgrey bg-white px-4 py-3 flex items-center justify-between">
-        <Link href="/dashboard" className="flex items-center gap-2">
-          <span className="h-7 w-7 rounded bg-deepolive text-white text-xs font-semibold flex items-center justify-center">
-            IA
-          </span>
+        <Link href="/" className="flex items-center gap-2">
+          <Image
+            src="/images/intervai-logo.jpg"
+            alt="IntervAI logo"
+            width={28}
+            height={28}
+            className="h-7 w-7 rounded object-cover border border-lightgrey"
+          />
           <span className="font-heading text-base font-semibold tracking-tight">IntervAI</span>
         </Link>
         <button
@@ -129,11 +133,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div>
           <div className={`hidden md:flex items-center mb-7 ${collapsed ? 'justify-center' : 'justify-between'}`}>
             {!collapsed && (
-              <Link href="/dashboard" className="flex items-center gap-2.5">
-                <span className="h-7 w-7 rounded bg-deepolive text-white text-xs font-semibold flex items-center justify-center shrink-0">
-                  IA
+              <Link href="/" className="flex items-center gap-2.5 group" title="Go to Home">
+                <Image
+                  src="/images/intervai-logo.jpg"
+                  alt="IntervAI logo"
+                  width={30}
+                  height={30}
+                  className="h-7.5 w-7.5 rounded object-cover border border-lightgrey"
+                />
+                <span className="font-heading text-lg font-semibold tracking-tight group-hover:text-deepolive transition-colors">
+                  IntervAI
                 </span>
-                <span className="font-heading text-lg font-semibold tracking-tight">IntervAI</span>
               </Link>
             )}
             <button
@@ -173,16 +183,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <div className="pt-4 border-t border-lightgrey mt-6 space-y-2">
-          <Link
-            href="/"
-            title={collapsed ? 'Overview Home' : undefined}
-            className={`w-full rounded text-xs font-medium text-slate hover:text-charcoal hover:bg-warmwhite flex items-center transition-colors ${
-              collapsed ? 'justify-center p-2' : 'gap-2 px-3 py-1.5'
-            }`}
-          >
-            <Home className="h-3.5 w-3.5 shrink-0" />
-            {!collapsed && <span>Public Home</span>}
-          </Link>
           {!collapsed && (
             <div className="px-1 py-1.5 flex items-center gap-2.5">
               <span className="h-7 w-7 rounded-full bg-softsage border border-mutedlime/70 text-deepolive text-[11px] font-semibold flex items-center justify-center shrink-0">

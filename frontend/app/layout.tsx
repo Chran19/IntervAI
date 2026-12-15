@@ -8,6 +8,9 @@ const dmSans = DM_Sans({ subsets: ['latin'], variable: '--font-dm-sans' });
 export const metadata: Metadata = {
   title: 'IntervAI — Personalized AI Mock Interviews',
   description: 'Resume-aware AI interview practice grounded in RAG and structured rubric evaluation.',
+  icons: {
+    icon: '/images/intervai-logo.jpg',
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
