@@ -1,30 +1,37 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   Bookmark,
   BookOpen,
+  Database,
   Download,
   ExternalLink,
   Lightbulb,
   MessageSquare,
   Printer,
   Send,
+  Target,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { CompetencyChart } from '@/components/reports/CompetencyChart';
 import { interviewApi } from '@/services/api';
 import type { InterviewReport, ModelAnswer, StructuredRoadmapPhase } from '@/types';
 
+type ReportTab = 'summary' | 'roadmap' | 'qa' | 'chat';
+
 export default function ReportPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const sessionId = Number(params.id);
   const [report, setReport] = useState<InterviewReport | null>(null);
   const [structuredPhases, setStructuredPhases] = useState<StructuredRoadmapPhase[]>([]);
   const [modelAnswers, setModelAnswers] = useState<Record<number, ModelAnswer>>({});
   const [loadingModelId, setLoadingModelId] = useState<number | null>(null);
+  const [drillingTopic, setDrillingTopic] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ReportTab>('summary');
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
 
   const [persona, setPersona] = useState<'coach' | 'hiring_manager'>('coach');
@@ -75,6 +82,40 @@ export default function ReportPage() {
       setError(err instanceof Error ? err.message : 'Unable to load model answer');
     } finally {
       setLoadingModelId(null);
+    }
+  }
+
+  async function handleDrillTopic(topic: string) {
+    if (!report || drillingTopic) return;
+    const cleaned = topic.trim();
+    if (!cleaned) return;
+
+    if (!report.resume_id) {
+      const q = new URLSearchParams({
+        role: report.job_role || 'Software Engineer',
+        focus_topic: cleaned,
+        questions: '3',
+      });
+      router.push(`/interview?${q.toString()}`);
+      return;
+    }
+
+    setDrillingTopic(cleaned);
+    setError('');
+    try {
+      const res = await interviewApi.start({
+        resume_id: report.resume_id,
+        job_role: report.job_role || 'Software Engineer',
+        interview_type: report.interview_type || 'Technical',
+        difficulty: 'Intermediate',
+        duration_minutes: 12,
+        target_questions: 3,
+        focus_topic: cleaned,
+      });
+      router.push(`/interview/${res.session.id}?voice=1`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to start focused drill');
+      setDrillingTopic(null);
     }
   }
 
@@ -145,7 +186,10 @@ export default function ReportPage() {
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-xs uppercase tracking-wider text-deepolive font-semibold">Performance Assessment</p>
-            <h1 className="font-heading text-2xl font-semibold">Interview Report #{sessionId}</h1>
+            <h1 className="font-heading text-2xl font-semibold">
+              Interview Report #{sessionId}
+              {report?.focus_topic ? ` · Drill: ${report.focus_topic}` : ''}
+            </h1>
           </div>
           <div className="flex flex-wrap gap-2 print:hidden">
             {report && (
@@ -180,56 +224,97 @@ export default function ReportPage() {
           !error && <p className="text-sm text-slate">Loading evaluation report...</p>
         ) : (
           <>
-            <section className="grid gap-5 md:grid-cols-2">
-              <div className="card-editorial p-6 flex flex-col justify-between">
-                <div>
-                  <p className="text-xs text-slate mb-1">Overall Score (AI Rubric Average)</p>
-                  <p className="font-heading text-4xl font-semibold text-deepolive">{report.overall_score} / 5</p>
-                </div>
-                <div className="space-y-2 mt-6">
-                  {Object.entries(report.competency_data).map(([dim, score]) => (
-                    <div key={dim} className="flex items-center justify-between text-sm">
-                      <span className="capitalize text-charcoal">{dim.replace('_', ' ')}</span>
-                      <span className="font-medium">{score} / 5</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+            {/* Tab Navigation (hidden when printing so PDF captures every section) */}
+            <nav className="flex flex-wrap gap-2 border-b border-lightgrey pb-3 print:hidden">
+              {(
+                [
+                  { key: 'summary', label: 'Summary & Radar' },
+                  { key: 'roadmap', label: `Roadmap (${report.recommendations.length})` },
+                  { key: 'qa', label: `Q&A Review (${report.turns.length})` },
+                  { key: 'chat', label: 'Review Chat' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`px-3.5 py-1.5 rounded text-xs font-medium border transition-colors ${
+                    activeTab === tab.key
+                      ? 'bg-softsage text-deepolive border-mutedlime'
+                      : 'bg-white text-slate border-lightgrey hover:text-charcoal'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </nav>
 
-              <div className="card-editorial p-6">
-                <h2 className="font-heading text-sm font-semibold mb-2">Competency Profile</h2>
-                <CompetencyChart data={report.competency_data} />
-              </div>
-            </section>
+            <div className={activeTab === 'summary' ? 'space-y-5' : 'hidden print:block space-y-5'}>
+              <section className="grid gap-5 md:grid-cols-2">
+                <div className="card-editorial p-6 flex flex-col justify-between">
+                  <div>
+                    <p className="text-xs text-slate mb-1">Overall Score (AI Rubric Average)</p>
+                    <p className="font-heading text-4xl font-semibold text-deepolive">{report.overall_score} / 5</p>
+                  </div>
+                  <div className="space-y-2 mt-6">
+                    {Object.entries(report.competency_data).map(([dim, score]) => (
+                      <div key={dim} className="flex items-center justify-between text-sm">
+                        <span className="capitalize text-charcoal">{dim.replace('_', ' ')}</span>
+                        <span className="font-medium">{score} / 5</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
 
-            <section className="grid gap-5 md:grid-cols-3">
-              <div className="card-editorial p-5">
-                <h2 className="font-heading text-sm font-semibold mb-2">Strengths</h2>
-                <ul className="text-xs text-slate space-y-1.5 list-disc pl-4">
-                  {report.strengths.map((s, i) => <li key={i}>{s}</li>)}
-                </ul>
-              </div>
-              <div className="card-editorial p-5">
-                <h2 className="font-heading text-sm font-semibold mb-2">Weak Areas</h2>
-                <ul className="text-xs text-slate space-y-1.5 list-disc pl-4">
-                  {report.weaknesses.map((w, i) => <li key={i}>{w}</li>)}
-                </ul>
-              </div>
-              <div className="card-editorial p-5">
-                <h2 className="font-heading text-sm font-semibold mb-2">Missing Concepts</h2>
-                <ul className="text-xs text-slate space-y-1.5 list-disc pl-4">
-                  {report.missing_concepts.map((m, i) => <li key={i}>{m}</li>)}
-                </ul>
-              </div>
-            </section>
+                <div className="card-editorial p-6">
+                  <h2 className="font-heading text-sm font-semibold mb-2">Competency Profile</h2>
+                  <CompetencyChart data={report.competency_data} />
+                </div>
+              </section>
+
+              <section className="grid gap-5 md:grid-cols-3">
+                <div className="card-editorial p-5">
+                  <h2 className="font-heading text-sm font-semibold mb-2">Strengths</h2>
+                  <ul className="text-xs text-slate space-y-1.5 list-disc pl-4">
+                    {report.strengths.map((s, i) => <li key={i}>{s}</li>)}
+                  </ul>
+                </div>
+                <div className="card-editorial p-5">
+                  <h2 className="font-heading text-sm font-semibold mb-2">Weak Areas</h2>
+                  <ul className="text-xs text-slate space-y-1.5 list-disc pl-4">
+                    {report.weaknesses.map((w, i) => <li key={i}>{w}</li>)}
+                  </ul>
+                </div>
+                <div className="card-editorial p-5">
+                  <h2 className="font-heading text-sm font-semibold mb-2">Missing Concepts</h2>
+                  <ul className="text-xs text-slate space-y-2">
+                    {report.missing_concepts.map((m, i) => (
+                      <li key={i} className="flex items-start justify-between gap-2">
+                        <span>{m}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleDrillTopic(m)}
+                          disabled={drillingTopic !== null}
+                          className="shrink-0 text-[11px] text-deepolive hover:underline inline-flex items-center gap-1 print:hidden"
+                          title="Launch a focused 3-question mini-interview on this concept"
+                        >
+                          <Target className="h-3 w-3" />
+                          <span>{drillingTopic === m ? 'Starting...' : 'Drill'}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+            </div>
 
             {/* Coach Agent Recommendations */}
-            <section className="card-editorial p-6 space-y-4">
+            <section className={activeTab === 'roadmap' ? 'card-editorial p-6 space-y-4' : 'hidden print:block card-editorial p-6 space-y-4'}>
               <h2 className="font-heading text-base font-semibold">Improvement Roadmap (Coach Agent)</h2>
               <div className="grid gap-4 md:grid-cols-2">
                 {report.recommendations.map((rec, i) => (
-                  <div key={i} className="border border-lightgrey rounded p-4 space-y-1.5">
-                    <div className="flex items-center justify-between">
+                  <div key={i} className="border border-lightgrey rounded p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
                       <strong className="text-sm">{rec.weak_topic}</strong>
                       <span className="text-xs bg-softsage text-deepolive px-2 py-0.5 rounded">{rec.priority}</span>
                     </div>
@@ -237,6 +322,19 @@ export default function ReportPage() {
                     {rec.recommended_resources.length > 0 && (
                       <p className="text-xs text-deepolive">Resources: {rec.recommended_resources.join(', ')}</p>
                     )}
+                    <div className="pt-1 print:hidden">
+                      <button
+                        type="button"
+                        onClick={() => handleDrillTopic(rec.weak_topic)}
+                        disabled={drillingTopic !== null}
+                        className="btn-secondary px-2.5 py-1 text-[11px] font-medium inline-flex items-center gap-1.5"
+                      >
+                        <Target className="h-3 w-3 text-deepolive" />
+                        <span>
+                          {drillingTopic === rec.weak_topic ? 'Starting 3-Q Drill...' : 'Drill This Topic (3 Qs)'}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -285,8 +383,8 @@ export default function ReportPage() {
               )}
             </section>
 
-            {/* Question-by-Question Evaluation + Late Bookmark + Model Answer */}
-            <section className="space-y-3">
+            {/* Question-by-Question Evaluation + RAG Source Citations + Late Bookmark + Model Answer */}
+            <section className={activeTab === 'qa' ? 'space-y-3' : 'hidden print:block space-y-3'}>
               <div className="flex items-center justify-between">
                 <h2 className="font-heading text-base font-semibold">Question-by-Question Evaluation</h2>
                 <button
@@ -347,11 +445,20 @@ export default function ReportPage() {
                         </p>
                       )}
                       {t.evaluation && (
-                        <div className="pt-1 text-xs space-y-1">
+                        <div className="pt-1 text-xs space-y-1.5">
                           <p className="text-deepolive font-medium">
                             Accuracy {t.evaluation.technical_accuracy}/5 · Completeness {t.evaluation.completeness}/5 · Clarity {t.evaluation.clarity}/5 · Depth {t.evaluation.depth}/5 · Relevance {t.evaluation.relevance}/5
                           </p>
                           <p className="text-charcoal">{t.evaluation.feedback}</p>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate pt-0.5">
+                            <Database className="h-3 w-3 text-deepolive shrink-0" />
+                            <span>
+                              Graded using:{' '}
+                              {t.evaluation.rag_sources && t.evaluation.rag_sources.length > 0
+                                ? t.evaluation.rag_sources.join(', ')
+                                : 'Standard Engineering Rubric (No KB chunk above threshold)'}
+                            </span>
+                          </div>
                         </div>
                       )}
                       {ideal && (
@@ -372,7 +479,7 @@ export default function ReportPage() {
             </section>
 
             {/* Post-Interview Multi-Persona Review Chat */}
-            <section className="card-editorial p-6 space-y-4 print:hidden">
+            <section className={activeTab === 'chat' ? 'card-editorial p-6 space-y-4 print:hidden' : 'hidden print:hidden'}>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-lightgrey pb-3">
                 <div className="flex items-center gap-2">
                   <MessageSquare className="h-4 w-4 text-deepolive" />
