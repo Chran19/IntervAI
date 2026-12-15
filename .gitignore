@@ -23,3 +23,6 @@ next-env.d.ts
 backend/storage/intervai.db
 backend/storage/resumes/
 backend/storage/faiss_index/
+
+# Unpublished Research Manuscript
+documentation/research_paper/
