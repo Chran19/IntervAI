@@ -2,7 +2,18 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Bookmark, ExternalLink, Search } from 'lucide-react';
+import {
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Layers,
+  List,
+  Search,
+  Shuffle,
+} from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { interviewApi } from '@/services/api';
 import type { BookmarkedQuestion } from '@/types';
@@ -11,6 +22,10 @@ export default function BookmarksPage() {
   const [items, setItems] = useState<BookmarkedQuestion[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [practiceMode, setPracticeMode] = useState(false);
+  const [cardIndex, setCardIndex] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [selfDraft, setSelfDraft] = useState('');
 
   useEffect(() => {
     interviewApi
@@ -34,10 +49,31 @@ export default function BookmarksPage() {
     );
   });
 
+  const safeIndex = filtered.length > 0 ? Math.min(cardIndex, filtered.length - 1) : 0;
+  const currentCard = filtered[safeIndex] ?? null;
+
+  function stepCard(delta: number) {
+    if (filtered.length === 0) return;
+    setCardIndex((prev) => (prev + delta + filtered.length) % filtered.length);
+    setRevealed(false);
+    setSelfDraft('');
+  }
+
+  function handleShuffleCard() {
+    if (filtered.length <= 1) return;
+    let next = Math.floor(Math.random() * filtered.length);
+    if (next === safeIndex) {
+      next = (safeIndex + 1) % filtered.length;
+    }
+    setCardIndex(next);
+    setRevealed(false);
+    setSelfDraft('');
+  }
+
   return (
     <AppShell>
       <div className="space-y-6">
-        <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <header className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <p className="text-xs uppercase tracking-wider text-deepolive font-semibold">Saved Revision</p>
             <h1 className="font-heading text-2xl font-semibold">Bookmarked Questions</h1>
@@ -45,14 +81,49 @@ export default function BookmarksPage() {
               Questions you bookmarked during mock interviews, saved with your answer and AI feedback.
             </p>
           </div>
-          <div className="relative w-full sm:w-64">
-            <Search className="h-4 w-4 text-slate absolute left-3 top-2.5" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter by role or topic..."
-              className="w-full rounded border border-lightgrey bg-white pl-9 pr-3 py-1.5 text-sm focus:outline-none focus:border-deepolive"
-            />
+          <div className="flex flex-wrap items-center gap-2.5">
+            {items.length > 0 && (
+              <div className="inline-flex rounded border border-lightgrey bg-white p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPracticeMode(false)}
+                  className={`px-3 py-1.5 rounded inline-flex items-center gap-1.5 ${
+                    !practiceMode ? 'bg-softsage text-deepolive font-medium' : 'text-slate hover:text-charcoal'
+                  }`}
+                >
+                  <List className="h-3.5 w-3.5" />
+                  <span>Browse All</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPracticeMode(true);
+                    setCardIndex(0);
+                    setRevealed(false);
+                    setSelfDraft('');
+                  }}
+                  className={`px-3 py-1.5 rounded inline-flex items-center gap-1.5 ${
+                    practiceMode ? 'bg-softsage text-deepolive font-medium' : 'text-slate hover:text-charcoal'
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>Flashcard Practice</span>
+                </button>
+              </div>
+            )}
+            <div className="relative w-full sm:w-60">
+              <Search className="h-4 w-4 text-slate absolute left-3 top-2.5" />
+              <input
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setCardIndex(0);
+                  setRevealed(false);
+                }}
+                placeholder="Filter by role or topic..."
+                className="w-full rounded border border-lightgrey bg-white pl-9 pr-3 py-1.5 text-sm focus:outline-none focus:border-deepolive"
+              />
+            </div>
           </div>
         </header>
 
@@ -65,8 +136,99 @@ export default function BookmarksPage() {
               {items.length === 0 ? 'No bookmarked questions yet.' : 'No bookmarks match your filter.'}
             </p>
             <p className="text-xs text-slate">
-              Click Bookmark on any question during an interview to save it here for later revision.
+              Click Bookmark on any question during an interview or report to save it here for later revision.
             </p>
+          </div>
+        ) : practiceMode && currentCard ? (
+          <div className="card-editorial p-6 space-y-5 max-w-3xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-lightgrey pb-3">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="bg-softsage text-deepolive px-2 py-0.5 rounded font-medium">{currentCard.job_role}</span>
+                <span className="text-slate">{currentCard.category} · {currentCard.difficulty}</span>
+              </div>
+              <div className="flex items-center gap-2 text-xs text-slate">
+                <span>
+                  Card {safeIndex + 1} of {filtered.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleShuffleCard}
+                  disabled={filtered.length <= 1}
+                  className="btn-secondary px-2.5 py-1 text-xs inline-flex items-center gap-1"
+                  title="Pick a random flashcard"
+                >
+                  <Shuffle className="h-3 w-3" />
+                  <span>Shuffle</span>
+                </button>
+              </div>
+            </div>
+
+            <h2 className="font-heading text-lg font-medium text-charcoal leading-snug">
+              {currentCard.question_text}
+            </h2>
+
+            <div>
+              <label className="block text-xs font-medium text-slate mb-1.5">
+                Self-Test Notes <span className="font-normal">(try outlining your answer before revealing)</span>
+              </label>
+              <textarea
+                rows={4}
+                value={selfDraft}
+                onChange={(e) => setSelfDraft(e.target.value)}
+                placeholder="Write key bullet points or trade-offs you would cover..."
+                className="w-full rounded border border-lightgrey bg-warmwhite px-3 py-2 text-sm focus:outline-none focus:border-deepolive"
+              />
+            </div>
+
+            {revealed && (
+              <div className="space-y-3 pt-1">
+                {currentCard.answer_text && (
+                  <div className="text-xs bg-warmwhite border border-lightgrey rounded p-3.5 space-y-1">
+                    <span className="font-semibold text-charcoal">Your Past Answer:</span>
+                    <p className="text-slate leading-relaxed whitespace-pre-wrap">{currentCard.answer_text}</p>
+                  </div>
+                )}
+                {currentCard.feedback && (
+                  <div className="text-xs bg-softsage/40 border border-mutedlime/40 rounded p-3.5 space-y-1">
+                    <span className="font-semibold text-deepolive">Evaluator Feedback:</span>
+                    <p className="text-charcoal leading-relaxed">{currentCard.feedback}</p>
+                  </div>
+                )}
+                {!currentCard.answer_text && !currentCard.feedback && (
+                  <p className="text-xs text-slate">No saved answer or feedback was recorded for this question.</p>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-lightgrey">
+              <button
+                type="button"
+                onClick={() => setRevealed((v) => !v)}
+                className="btn-primary px-4 py-2 text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                <span>{revealed ? 'Hide Answer & Feedback' : 'Reveal Answer & Feedback'}</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => stepCard(-1)}
+                  className="btn-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Previous</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepCard(1)}
+                  className="btn-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
         ) : (
           <div className="space-y-4">

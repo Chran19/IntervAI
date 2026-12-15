@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ChangeEvent } from 'react';
-import { BookOpen, Database, Eye, Info, RefreshCw, Upload } from 'lucide-react';
+import { BookOpen, Database, Eye, Info, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { knowledgeApi } from '@/services/api';
 import type { KnowledgeDoc, KnowledgeDocDetail } from '@/types';
@@ -13,6 +13,7 @@ export default function KnowledgeBasePage() {
   const [topic, setTopic] = useState('custom-guide');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
 
@@ -64,6 +65,25 @@ export default function KnowledgeBasePage() {
       await loadDocs();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Rebuild failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteDoc(doc: KnowledgeDoc) {
+    setBusy(true);
+    setConfirmDeleteId(null);
+    setStatus('');
+    setError('');
+    try {
+      const res = await knowledgeApi.remove(doc.id);
+      if (selectedDoc?.id === doc.id) {
+        setSelectedDoc(null);
+      }
+      setStatus(`Deleted "${doc.title}". FAISS rebuilt (${res.total_chunks} chunks remaining).`);
+      await loadDocs();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Delete failed');
     } finally {
       setBusy(false);
     }
@@ -176,27 +196,64 @@ export default function KnowledgeBasePage() {
                     <th className="px-4 py-3">Title</th>
                     <th className="px-4 py-3">Category</th>
                     <th className="px-4 py-3">Chunks</th>
-                    <th className="px-4 py-3 text-right">Inspect</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-lightgrey">
                   {docs.map((d) => (
                     <tr key={d.id} className={selectedDoc?.id === d.id ? 'bg-softsage/40' : ''}>
                       <td className="px-4 py-3 font-medium">
-                        <div>{d.title}</div>
+                        <div className="flex items-center gap-2">
+                          <span>{d.title}</span>
+                          <span className="text-[10px] font-normal px-1.5 py-0.5 rounded bg-warmwhite border border-lightgrey text-slate">
+                            {d.source === 'user-upload' ? 'Custom' : 'Built-in'}
+                          </span>
+                        </div>
                         <div className="text-[11px] text-slate">{d.topic}</div>
                       </td>
                       <td className="px-4 py-3 text-slate">{d.category}</td>
                       <td className="px-4 py-3 font-medium text-deepolive">{d.chunk_count}</td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleInspect(d.id)}
-                          className="btn-secondary px-2.5 py-1 text-xs inline-flex items-center gap-1"
-                        >
-                          <Eye className="h-3 w-3" />
-                          <span>Chunks</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleInspect(d.id)}
+                            className="btn-secondary px-2.5 py-1 text-xs inline-flex items-center gap-1"
+                          >
+                            <Eye className="h-3 w-3" />
+                            <span>Chunks</span>
+                          </button>
+                          {d.source === 'user-upload' &&
+                            (confirmDeleteId === d.id ? (
+                              <div className="inline-flex items-center gap-1 text-xs">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleDeleteDoc(d)}
+                                  className="px-2 py-1 rounded bg-red-600 text-white hover:bg-red-700"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-2 py-1 rounded border border-lightgrey text-slate hover:text-charcoal"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setConfirmDeleteId(d.id)}
+                                className="px-2 py-1 rounded border border-lightgrey text-slate hover:text-red-700 inline-flex items-center gap-1 text-xs"
+                                title="Delete custom uploaded guide"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            ))}
+                        </div>
                       </td>
                     </tr>
                   ))}
