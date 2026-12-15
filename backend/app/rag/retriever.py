@@ -49,6 +49,10 @@ class KnowledgeRetriever:
         if not chunks:
             self.index = None
             self.records = []
+            if self.index_path.exists():
+                self.index_path.unlink()
+            if self.meta_path.exists():
+                self.meta_path.unlink()
             return 0
 
         embedder = get_embedder()

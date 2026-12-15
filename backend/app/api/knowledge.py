@@ -118,3 +118,30 @@ def rebuild_knowledge_index(
     chunk_count = retriever.load_or_build(force_rebuild=True)
     sync_kb_to_db(db, retriever.records)
     return {"status": "rebuilt", "total_chunks": chunk_count}
+
+
+@router.delete("/{doc_id}")
+def delete_knowledge_doc(
+    doc_id: int,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    doc = db.query(KnowledgeDocument).filter(KnowledgeDocument.id == doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Knowledge document not found.")
+    if doc.source != "user-upload":
+        raise HTTPException(
+            status_code=400,
+            detail="Built-in starter guides cannot be deleted; only uploaded guides can be removed.",
+        )
+
+    settings = get_settings()
+    kb_root = settings.kb_dir.resolve()
+    target_path = Path(doc.file_path).resolve()
+    if kb_root in target_path.parents and target_path.exists():
+        target_path.unlink()
+
+    retriever = get_retriever()
+    chunk_count = retriever.load_or_build(force_rebuild=True)
+    sync_kb_to_db(db, retriever.records)
+    return {"status": "deleted", "id": doc_id, "total_chunks": chunk_count}

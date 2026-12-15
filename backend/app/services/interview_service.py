@@ -1,6 +1,7 @@
 """Interview session orchestration: start, answer evaluation, adaptive next question, completion."""
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -51,7 +52,8 @@ def start_interview_session(
     payload: InterviewStartRequest,
 ) -> tuple[InterviewSession, InterviewQuestion]:
     resume = get_user_resume_or_404(db, user.id, payload.resume_id)
-    target_questions = _target_questions_for_duration(payload.duration_minutes)
+    target_questions = payload.target_questions or _target_questions_for_duration(payload.duration_minutes)
+    focus_topic = payload.focus_topic.strip() if payload.focus_topic and payload.focus_topic.strip() else None
 
     snapshot = {
         "resume_id": resume.id,
@@ -65,7 +67,10 @@ def start_interview_session(
         resume.parsed_profile.get("technical_skills", [])[:8]
         + resume.parsed_profile.get("programming_languages", [])[:6]
     )
-    rag_query = f"{payload.job_role} {payload.interview_type} {skills_summary} {(payload.job_description or '')[:400]}"
+    rag_query = (
+        f"{payload.job_role} {payload.interview_type} {focus_topic or ''} "
+        f"{skills_summary} {(payload.job_description or '')[:400]}"
+    )
     rag_chunks = retriever.retrieve(
         rag_query,
         category=_category_for_interview_type(payload.interview_type),
@@ -88,6 +93,7 @@ def start_interview_session(
             target_questions=target_questions,
             previous_turns=[],
             rag_chunks=combined_chunks,
+            focus_topic=focus_topic,
         )
     except LLMServiceError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
@@ -100,6 +106,7 @@ def start_interview_session(
         job_description=payload.job_description.strip() if payload.job_description else None,
         interview_type=payload.interview_type,
         difficulty=payload.difficulty,
+        focus_topic=focus_topic,
         duration_minutes=payload.duration_minutes,
         target_questions=target_questions,
         current_question_number=1,
@@ -167,8 +174,23 @@ def submit_answer_and_advance(
     db.flush()
 
     retriever = get_retriever()
-    eval_chunks = retriever.retrieve(
-        f"{session.job_role} {question.question_text} {cleaned_answer[:350]}",
+    eval_kb_chunks = retriever.retrieve(
+        f"{session.job_role} {session.focus_topic or ''} {question.question_text} {cleaned_answer[:350]}",
+    )
+    resume_text = session.resume.extracted_text if session.resume else None
+    eval_resume_chunks = retriever.retrieve_resume_jd_chunks(
+        f"{question.question_text} {cleaned_answer[:200]}",
+        resume_text=resume_text,
+        job_description=session.job_description,
+        top_k=1,
+    )
+    eval_chunks = eval_kb_chunks + eval_resume_chunks
+    rag_sources = list(
+        dict.fromkeys(
+            str(c.metadata.get("title") or "Reference Guide")
+            for c in eval_chunks
+            if c.metadata.get("title")
+        )
     )
 
     try:
@@ -194,6 +216,7 @@ def submit_answer_and_advance(
         missing_points=eval_result.missing_points,
         strengths=eval_result.strengths,
         feedback=eval_result.feedback,
+        rag_sources=rag_sources,
         recommended_next_action=eval_result.recommended_next_action,
     )
     db.add(evaluation)
@@ -237,12 +260,11 @@ def submit_answer_and_advance(
 
     resume_profile = session.resume_snapshot.get("parsed_profile", {})
     next_rag_chunks = retriever.retrieve(
-        f"{session.job_role} {session.interview_type} {next_difficulty} {' '.join(eval_result.missing_points[:3])}",
+        f"{session.job_role} {session.interview_type} {session.focus_topic or ''} {next_difficulty} {' '.join(eval_result.missing_points[:3])}",
         category=_category_for_interview_type(session.interview_type),
     )
-    resume_text = session.resume.extracted_text if session.resume else None
     resume_jd_chunks = retriever.retrieve_resume_jd_chunks(
-        f"{session.job_role} {' '.join(eval_result.missing_points[:3])}",
+        f"{session.job_role} {session.focus_topic or ''} {' '.join(eval_result.missing_points[:3])}",
         resume_text=resume_text,
         job_description=session.job_description,
     )
@@ -263,6 +285,7 @@ def submit_answer_and_advance(
                 "missing_points": eval_result.missing_points,
                 "average_score": round(recent_scores[-1], 2) if recent_scores else 3.0,
             },
+            focus_topic=session.focus_topic,
         )
     except LLMServiceError as exc:
         db.rollback()
@@ -300,11 +323,15 @@ def abandon_session(db: Session, user: User, session_id: int) -> InterviewSessio
 
 
 _COMMON_SKILLS = [
-    "python", "java", "javascript", "typescript", "c++", "go", "rust", "sql", "postgresql", "mysql",
-    "mongodb", "redis", "fastapi", "django", "flask", "spring boot", "react", "next.js", "node.js",
-    "docker", "kubernetes", "aws", "azure", "gcp", "git", "linux", "ci/cd", "rest", "graphql",
-    "microservices", "system design", "machine learning", "deep learning", "pytorch", "tensorflow",
-    "scikit-learn", "pandas", "numpy", "nlp", "rag", "faiss", "langchain", "llm", "html", "css",
+    "python", "java", "javascript", "typescript", "c++", "c#", "go", "rust", "kotlin", "swift",
+    "sql", "postgresql", "mysql", "sqlite", "mongodb", "redis", "elasticsearch", "dynamodb",
+    "fastapi", "django", "flask", "spring boot", "spring security", "express", "nest.js",
+    "react", "next.js", "vue", "angular", "node.js", "tailwind", "html", "css",
+    "docker", "kubernetes", "terraform", "ansible", "aws", "azure", "gcp", "nginx", "linux",
+    "git", "ci/cd", "github actions", "jenkins", "kafka", "rabbitmq", "celery", "grpc",
+    "rest", "graphql", "microservices", "system design", "oauth", "jwt",
+    "machine learning", "deep learning", "pytorch", "tensorflow", "scikit-learn", "xgboost",
+    "pandas", "numpy", "nlp", "rag", "faiss", "langchain", "langgraph", "llm", "hugging face",
 ]
 
 _ROLE_DEFAULT_SKILLS: dict[str, list[str]] = {
@@ -314,6 +341,30 @@ _ROLE_DEFAULT_SKILLS: dict[str, list[str]] = {
     "ml": ["python", "machine learning", "deep learning", "pytorch", "scikit-learn", "pandas", "sql", "rag"],
     "data": ["python", "sql", "pandas", "numpy", "machine learning", "scikit-learn"],
 }
+
+
+def _extract_jd_skills(job_description: str, job_role: str) -> list[str]:
+    jd_lower = job_description.lower()
+    extracted: list[str] = []
+    if jd_lower.strip():
+        for skill in _COMMON_SKILLS:
+            if re.search(rf"(?<![a-z0-9]){re.escape(skill)}(?![a-z0-9])", jd_lower):
+                extracted.append(skill)
+        extra_tokens = re.findall(r"\b(?:[A-Z]{2,6}|[A-Z][a-z]+(?:\.js|DB|AI|ML))\b", job_description)
+        stopwords = {"AND", "THE", "FOR", "WITH", "YOU", "OUR", "ARE", "THIS", "THAT", "WILL", "SDLC"}
+        for tok in extra_tokens:
+            norm = tok.lower()
+            if norm not in stopwords and norm not in extracted:
+                if norm in _COMMON_SKILLS or tok.endswith((".js", "DB", "AI", "ML")):
+                    extracted.append(norm)
+
+    if not extracted:
+        role_lower = job_role.lower()
+        for key, defaults in _ROLE_DEFAULT_SKILLS.items():
+            if key in role_lower:
+                return list(defaults)
+        return ["python", "sql", "git", "rest", "system design"]
+    return extracted
 
 
 def analyze_resume_jd_fit(db: Session, user: User, resume_id: int, job_role: str, job_description: str | None) -> dict:
@@ -331,21 +382,7 @@ def analyze_resume_jd_fit(db: Session, user: User, resume_id: int, job_role: str
             if str(tech).strip():
                 candidate_tokens.add(str(tech).strip().lower())
 
-    jd_text = (job_description or "").lower()
-    target_skills: list[str] = []
-    if jd_text.strip():
-        for skill in _COMMON_SKILLS:
-            if skill in jd_text:
-                target_skills.append(skill)
-
-    if not target_skills:
-        role_lower = job_role.lower()
-        for key, defaults in _ROLE_DEFAULT_SKILLS.items():
-            if key in role_lower:
-                target_skills = list(defaults)
-                break
-        if not target_skills:
-            target_skills = ["python", "sql", "git", "rest", "system design"]
+    target_skills = _extract_jd_skills(job_description or "", job_role)
 
     matched = [s for s in target_skills if any(s in cand or cand in s for cand in candidate_tokens)]
     missing = [s for s in target_skills if s not in matched]

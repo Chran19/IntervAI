@@ -222,3 +222,190 @@ def test_full_interview_flow(client, monkeypatch):
     jb = client.get("/api/v1/jobs/live?role=Backend", headers=headers)
     assert jb.status_code == 200
     assert jb.json()[0]["title"] == "Backend Engineer"
+
+    # Dynamic JD skill extraction beyond hardcoded common skills
+    from app.services.interview_service import _extract_jd_skills
+
+    extracted = _extract_jd_skills(
+        "Must know Terraform, Kafka event streaming, and Spring Security.",
+        "Platform Engineer",
+    )
+    for expected_skill in ("terraform", "kafka", "spring security"):
+        assert expected_skill in extracted
+
+    fit = client.post(
+        "/api/v1/interview/analyze-fit",
+        headers=headers,
+        json={
+            "resume_id": resume_id,
+            "job_role": "Platform Engineer",
+            "job_description": "Must know Terraform, Kafka, and Spring Security.",
+        },
+    )
+    assert fit.status_code == 200
+    fit_data = fit.json()
+    assert "terraform" in fit_data["missing_skills"]
+    assert "kafka" in fit_data["missing_skills"]
+    assert "spring security" in fit_data["missing_skills"]
+
+
+def test_phase2_citations_drill_and_kb_delete(client, monkeypatch):
+    import numpy as np
+    from app.api import knowledge as knowledge_api
+    from app.rag import retriever as retriever_mod
+    from app.rag.retriever import KnowledgeRetriever, RetrievedChunk
+    from app.services import interview_service, report_service, resume_service
+
+    monkeypatch.setattr(resume_service, "extract_pdf_text", lambda _bytes: "Candidate Python FastAPI Redis SQL resume")
+    monkeypatch.setattr(
+        resume_service,
+        "_parse_resume_with_llm",
+        lambda _text: ResumeProfile(
+            personal_info={"full_name": "Drill Candidate"},
+            programming_languages=["Python"],
+            frameworks_technologies=["FastAPI", "Redis"],
+        ),
+    )
+
+    class _CitedRetriever:
+        chunk_count = 2
+
+        def retrieve(self, *_args, **_kwargs):
+            return [
+                RetrievedChunk(
+                    text="RDB snapshots and AOF append-only logs ensure Redis durability.",
+                    score=0.88,
+                    metadata={"title": "Backend API & Redis Guide", "topic": "redis", "category": "technical"},
+                )
+            ]
+
+        def retrieve_resume_jd_chunks(self, *_args, **_kwargs):
+            return [
+                RetrievedChunk(
+                    text="Built FastAPI caching layer using Redis.",
+                    score=0.72,
+                    metadata={"title": "Candidate Resume", "topic": "session-context", "category": "candidate"},
+                )
+            ]
+
+    seen_focus_topics: list[str | None] = []
+
+    def _fake_q(**kwargs):
+        seen_focus_topics.append(kwargs.get("focus_topic"))
+        return InterviewerDecision(
+            question_text=f"Drill Q{kwargs['sequence_number']} on {kwargs.get('focus_topic') or 'general'}?",
+            category="Technical",
+            difficulty=kwargs["difficulty"],
+            is_followup=False,
+        )
+
+    monkeypatch.setattr(interview_service, "get_retriever", lambda: _CitedRetriever())
+    monkeypatch.setattr(interview_service, "generate_next_question", _fake_q)
+    monkeypatch.setattr(
+        interview_service,
+        "evaluate_answer",
+        lambda **_kwargs: AnswerEvaluationResult(
+            technical_accuracy=4,
+            completeness=3,
+            clarity=4,
+            depth=4,
+            relevance=5,
+            strengths=["Correct persistence basics"],
+            missing_points=["fsync tradeoffs"],
+            feedback="Solid overview of RDB and AOF.",
+            recommended_next_action="continue",
+        ),
+    )
+    monkeypatch.setattr(
+        report_service,
+        "generate_coaching_report",
+        lambda **_kwargs: CoachingSummary(
+            strengths=["Persistence fundamentals"],
+            weaknesses=["fsync tuning"],
+            missing_concepts=["AOF rewrite"],
+            recommendations=[
+                RoadmapItem(
+                    weak_topic="Redis Persistence",
+                    priority="High",
+                    action_plan="Compare RDB vs AOF fsync policies.",
+                    recommended_resources=["Redis Docs"],
+                )
+            ],
+        ),
+    )
+
+    reg = client.post("/api/v1/auth/register", json={"name": "Drill User", "email": "drill@example.com", "password": "password123"})
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    up = client.post(
+        "/api/v1/resume/upload",
+        headers=headers,
+        files={"file": ("cv.pdf", b"%PDF-1.4 drill", "application/pdf")},
+    )
+    resume_id = up.json()["resume"]["id"]
+
+    # Focused 3-question mini-drill session
+    start = client.post(
+        "/api/v1/interview/start",
+        headers=headers,
+        json={
+            "resume_id": resume_id,
+            "job_role": "Backend Developer",
+            "interview_type": "Technical",
+            "difficulty": "Intermediate",
+            "duration_minutes": 12,
+            "target_questions": 3,
+            "focus_topic": "Redis Persistence",
+        },
+    )
+    assert start.status_code == 201
+    assert start.json()["session"]["target_questions"] == 3
+    assert start.json()["session"]["focus_topic"] == "Redis Persistence"
+    assert seen_focus_topics[0] == "Redis Persistence"
+
+    sid = start.json()["session"]["id"]
+    qid = start.json()["current_question"]["id"]
+    ans = client.post(
+        f"/api/v1/interview/{sid}/answer",
+        headers=headers,
+        json={"question_id": qid, "answer_text": "Redis writes RDB snapshots and AOF logs."},
+    )
+    assert ans.status_code == 200
+
+    fin = client.post(f"/api/v1/interview/{sid}/finish", headers=headers)
+    assert fin.status_code == 200
+    rep = fin.json()
+    assert rep["resume_id"] == resume_id
+    assert rep["focus_topic"] == "Redis Persistence"
+    assert rep["turns"][0]["evaluation"]["rag_sources"] == ["Backend API & Redis Guide", "Candidate Resume"]
+
+    # Knowledge upload + delete + FAISS rebuild with temp KB dir and stub embedder
+    class _StubEmbedder:
+        def embed_texts(self, texts):
+            return np.ones((len(texts), 4), dtype=np.float32)
+
+    temp_retriever = KnowledgeRetriever()
+    monkeypatch.setattr(retriever_mod, "get_embedder", lambda: _StubEmbedder())
+    monkeypatch.setattr(knowledge_api, "get_retriever", lambda: temp_retriever)
+
+    kb_up = client.post(
+        "/api/v1/knowledge/upload",
+        headers=headers,
+        files={"file": ("custom_redis.md", b"# Custom Guide\nRDB and AOF persistence notes.", "text/markdown")},
+        data={"category": "technical", "topic": "redis-custom"},
+    )
+    assert kb_up.status_code == 201
+    assert kb_up.json()["total_chunks"] >= 1
+
+    kb_list = client.get("/api/v1/knowledge/list", headers=headers)
+    assert kb_list.status_code == 200
+    assert len(kb_list.json()) == 1
+    doc_id = kb_list.json()[0]["id"]
+
+    kb_del = client.delete(f"/api/v1/knowledge/{doc_id}", headers=headers)
+    assert kb_del.status_code == 200
+    assert kb_del.json()["status"] == "deleted"
+    assert kb_del.json()["total_chunks"] == 0
+
+    kb_list_after = client.get("/api/v1/knowledge/list", headers=headers)
+    assert kb_list_after.status_code == 200
+    assert kb_list_after.json() == []
