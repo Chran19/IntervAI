@@ -84,6 +84,7 @@ export interface InterviewSession {
   job_description: string | null;
   interview_type: 'Technical' | 'HR' | 'Behavioral' | 'Project-based';
   difficulty: 'Beginner' | 'Intermediate' | 'Advanced';
+  focus_topic?: string | null;
   duration_minutes: number;
   target_questions: number;
   current_question_number: number;
@@ -189,6 +190,7 @@ export interface AnswerEvaluation {
   missing_points: string[];
   strengths: string[];
   feedback: string;
+  rag_sources?: string[];
   recommended_next_action: string;
 }
 
@@ -202,6 +204,10 @@ export interface RoadmapItem {
 export interface InterviewReport {
   id: number;
   session_id: number;
+  resume_id?: number | null;
+  job_role?: string;
+  interview_type?: string;
+  focus_topic?: string | null;
   overall_score: number;
   competency_data: Record<string, number>;
   strengths: string[];

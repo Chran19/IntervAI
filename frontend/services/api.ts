@@ -47,6 +47,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   if (!res.ok) {
+    if (res.status === 401 && token && !path.startsWith('/auth/login') && !path.startsWith('/auth/register')) {
+      setToken(null);
+      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+        window.location.href = '/login?expired=1';
+      }
+    }
     let message = `Request failed (${res.status})`;
     try {
       const data = await res.json();
@@ -122,6 +128,8 @@ export const interviewApi = {
     interview_type: string;
     difficulty: string;
     duration_minutes: number;
+    target_questions?: number;
+    focus_topic?: string;
   }) =>
     request<{ session: InterviewSession; current_question: InterviewQuestion }>('/interview/start', {
       method: 'POST',
@@ -193,4 +201,6 @@ export const knowledgeApi = {
     });
   },
   rebuild: () => request<{ status: string; total_chunks: number }>('/knowledge/rebuild', { method: 'POST' }),
+  remove: (id: number) =>
+    request<{ status: string; id: number; total_chunks: number }>(`/knowledge/${id}`, { method: 'DELETE' }),
 };

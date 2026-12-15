@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useState, type FormEvent } from 'react';
 import { ArrowRight, Bookmark, CheckCircle2, Eye, EyeOff, FileText, History, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { authApi, setToken } from '@/services/api';
 
@@ -29,8 +29,10 @@ const LOGIN_INSTRUCTIONS = [
   },
 ];
 
-export default function LoginPage() {
+function LoginPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const expired = searchParams.get('expired') === '1';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -103,6 +105,12 @@ export default function LoginPage() {
           <h1 className="font-heading text-2xl font-semibold mb-1">Welcome back</h1>
           <p className="text-sm text-slate mb-6">Sign in with your email and password.</p>
 
+          {expired && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2.5 mb-4">
+              Your session expired. Please sign in again to continue.
+            </p>
+          )}
+
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-medium text-charcoal mb-1">Email address</label>
@@ -163,5 +171,13 @@ export default function LoginPage() {
         </section>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-warmwhite" />}>
+      <LoginPageContent />
+    </Suspense>
   );
 }
