@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   ArrowRight,
   Bot,
@@ -61,7 +62,76 @@ const PROMPT_PRESETS = [
   },
 ];
 
-export default function CopilotPage() {
+function renderInlineBold(text: string): ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) =>
+    part.startsWith('**') && part.endsWith('**') ? (
+      <strong key={idx} className="font-semibold text-charcoal">
+        {part.slice(2, -2)}
+      </strong>
+    ) : (
+      <span key={idx}>{part}</span>
+    ),
+  );
+}
+
+function FormattedCopilotReply({ text }: { text: string }) {
+  const lines = text.split(/\r?\n/);
+  const blocks: ReactNode[] = [];
+  let bulletItems: string[] = [];
+
+  const flushBullets = (keyPrefix: string) => {
+    if (bulletItems.length === 0) return;
+    blocks.push(
+      <ul key={keyPrefix} className="list-disc pl-5 space-y-1 text-xs sm:text-[13px] text-charcoal leading-relaxed">
+        {bulletItems.map((item, idx) => (
+          <li key={idx}>{renderInlineBold(item)}</li>
+        ))}
+      </ul>,
+    );
+    bulletItems = [];
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const line = rawLine.trim();
+    if (!line) {
+      flushBullets(`b-${idx}`);
+      return;
+    }
+    if (line.startsWith('### ') || line.startsWith('## ') || line.startsWith('# ')) {
+      flushBullets(`h-${idx}`);
+      const headingText = line.replace(/^#{1,3}\s+/, '');
+      blocks.push(
+        <h3
+          key={`hd-${idx}`}
+          className="font-heading text-xs sm:text-sm font-semibold text-deepolive pt-2 first:pt-0 border-b border-lightgrey/60 pb-0.5"
+        >
+          {headingText}
+        </h3>,
+      );
+      return;
+    }
+    const bulletMatch = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+    if (bulletMatch) {
+      bulletItems.push(bulletMatch[1]);
+      return;
+    }
+    flushBullets(`p-${idx}`);
+    blocks.push(
+      <p key={`pr-${idx}`} className="text-xs sm:text-[13px] text-charcoal leading-relaxed">
+        {renderInlineBold(line)}
+      </p>,
+    );
+  });
+
+  flushBullets('end');
+
+  return <div className="space-y-1.5">{blocks}</div>;
+}
+
+function CopilotContent() {
+  const searchParams = useSearchParams();
+  const autoRanRef = useRef(false);
   const [resumes, setResumes] = useState<ResumeSummary[]>([]);
   const [selectedResumeId, setSelectedResumeId] = useState<string>('auto');
   const [jobDescription, setJobDescription] = useState('');
@@ -88,15 +158,28 @@ export default function CopilotPage() {
   });
 
   useEffect(() => {
+    const paramBriefId = Number(searchParams.get('briefId'));
+    const paramQuery = searchParams.get('q');
+
     Promise.all([resumeApi.list(), copilotApi.briefs(), interviewApi.history()])
       .then(([rList, bList, hList]) => {
         setResumes(rList);
         setBriefs(bList);
-        if (bList[0]) setActiveBrief(bList[0]);
+        if (Number.isFinite(paramBriefId) && paramBriefId > 0) {
+          const found = bList.find((b) => b.id === paramBriefId);
+          if (found) setActiveBrief(found);
+          else if (bList[0]) setActiveBrief(bList[0]);
+        } else if (bList[0]) {
+          setActiveBrief(bList[0]);
+        }
         setCompletedCount(hList.filter((h) => h.status === 'completed').length);
+        if (paramQuery && paramQuery.trim() && !autoRanRef.current) {
+          autoRanRef.current = true;
+          void submitInstruction(paramQuery.trim());
+        }
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load Copilot context'));
-  }, []);
+  }, [searchParams]);
 
   async function submitInstruction(textToRun: string) {
     const trimmed = textToRun.trim();
@@ -335,7 +418,11 @@ export default function CopilotPage() {
                       )}
                     </div>
 
-                    <p className="text-xs sm:text-sm leading-relaxed whitespace-pre-wrap">{m.message}</p>
+                    {m.speaker === 'assistant' ? (
+                      <FormattedCopilotReply text={m.message} />
+                    ) : (
+                      <p className="text-xs sm:text-sm leading-relaxed whitespace-pre-wrap">{m.message}</p>
+                    )}
 
                     {/* Real Executed Tool Result Cards */}
                     {m.cards && m.cards.length > 0 && (
@@ -650,5 +737,19 @@ export default function CopilotPage() {
         </div>
       </div>
     </AppShell>
+  );
+}
+
+export default function CopilotPage() {
+  return (
+    <Suspense
+      fallback={
+        <AppShell>
+          <p className="text-sm text-slate">Loading AI Copilot workspace...</p>
+        </AppShell>
+      }
+    >
+      <CopilotContent />
+    </Suspense>
   );
 }

@@ -282,12 +282,15 @@ def synthesize_copilot_reply(
     return client.chat(
         system_prompt=(
             "You are IntervAI's Workspace Copilot. Summarize ONLY the actions and real data returned in "
-            "executed_tool_results in 3-5 clear, natural sentences. Never invent metrics, resumes, or sessions "
-            "that do not appear in executed_tool_results."
+            "executed_tool_results. NEVER write a dense wall-of-text paragraph. "
+            "Always format your reply strictly using clear Markdown topic headings (### Heading) and concise, "
+            "scannable bullet points (- **Key Point:** detail). If multiple topics or tools were executed, give "
+            "each topic its own ### Heading followed by 2-5 crisp bullet points. "
+            "Never invent metrics, resumes, or sessions that do not appear in executed_tool_results."
         ),
         user_prompt=json.dumps(payload, ensure_ascii=False),
         tier="reasoning",
         temperature=0.25,
-        max_tokens=450,
+        max_tokens=750,
         json_mode=False,
     )

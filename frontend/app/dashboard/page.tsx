@@ -1,30 +1,45 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { ArrowRight, Award, Bookmark, BookOpen, CheckCircle2, Circle, FileText, Play, Sparkles } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowRight, Award, Bookmark, BookOpen, CheckCircle2, Circle, FileText, Play, Send, Sparkles } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { ScoreTrendChart } from '@/components/reports/ScoreTrendChart';
-import { authApi, interviewApi, resumeApi } from '@/services/api';
-import type { BookmarkedQuestion, InterviewHistoryItem, ResumeSummary, User } from '@/types';
+import { authApi, copilotApi, interviewApi, resumeApi } from '@/services/api';
+import type { BookmarkedQuestion, InterviewHistoryItem, PrepBrief, ResumeSummary, User } from '@/types';
 
 export default function DashboardPage() {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [resumes, setResumes] = useState<ResumeSummary[]>([]);
   const [history, setHistory] = useState<InterviewHistoryItem[]>([]);
   const [bookmarks, setBookmarks] = useState<BookmarkedQuestion[]>([]);
+  const [briefs, setBriefs] = useState<PrepBrief[]>([]);
+  const [quickPrompt, setQuickPrompt] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([authApi.me(), resumeApi.list(), interviewApi.history(), interviewApi.bookmarks()])
-      .then(([u, r, h, b]) => {
+    Promise.all([authApi.me(), resumeApi.list(), interviewApi.history(), interviewApi.bookmarks(), copilotApi.briefs()])
+      .then(([u, r, h, b, br]) => {
         setUser(u);
         setResumes(r);
         setHistory(h);
         setBookmarks(b);
+        setBriefs(br);
       })
       .finally(() => setLoading(false));
   }, []);
+
+  function handleQuickCopilot(e: FormEvent) {
+    e.preventDefault();
+    const q = quickPrompt.trim();
+    if (!q) {
+      router.push('/copilot');
+      return;
+    }
+    router.push(`/copilot?q=${encodeURIComponent(q)}`);
+  }
 
   const latestCompleted = history.find((item) => item.status === 'completed' && item.overall_score !== null);
   const activeSession = history.find((item) => item.status === 'in_progress');
@@ -257,6 +272,109 @@ export default function DashboardPage() {
                   <Link href="/knowledge" className="text-deepolive font-medium hover:underline">
                     Manage guides
                   </Link>
+                </div>
+              </div>
+            </section>
+
+            {/* AI Copilot Quick Launcher & Saved Prep Notes */}
+            <section className="grid gap-5 md:grid-cols-12">
+              <div className="md:col-span-7 card-editorial p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="p-1.5 rounded bg-softsage text-deepolive">
+                      <Sparkles className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <h2 className="font-heading text-base font-semibold">AI Action Copilot</h2>
+                      <p className="text-xs text-slate">
+                        Tell Copilot to generate prep notes, diagnose past scores, bookmark weak topics, or start a drill.
+                      </p>
+                    </div>
+                  </div>
+                  <Link href="/copilot" className="text-xs text-deepolive font-medium hover:underline shrink-0">
+                    Full workspace
+                  </Link>
+                </div>
+
+                <form onSubmit={handleQuickCopilot} className="flex gap-2">
+                  <input
+                    value={quickPrompt}
+                    onChange={(e) => setQuickPrompt(e.target.value)}
+                    placeholder="e.g., Tomorrow is my Backend interview using latest resume — build prep notes..."
+                    className="flex-1 rounded border border-lightgrey px-3 py-2 text-xs sm:text-sm focus:outline-none focus:border-deepolive"
+                  />
+                  <button
+                    type="submit"
+                    className="btn-primary px-4 py-2 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Run</span>
+                  </button>
+                </form>
+
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  {[
+                    {
+                      label: 'Night-Before Prep Pack',
+                      q: 'Tomorrow is my Backend Developer interview using my latest resume. Review my past interviews and build a prep brief.',
+                    },
+                    {
+                      label: '3-Hour Crash Plan',
+                      q: 'I have 3 hours tonight before my Backend technical interview. Build an hour-by-hour prerequisite study plan.',
+                    },
+                    {
+                      label: 'Diagnose My History',
+                      q: 'Analyze all my past completed interviews and tell me which rubric dimensions and concepts I keep missing.',
+                    },
+                    {
+                      label: 'Bookmark + 3-Q Drill',
+                      q: 'Bookmark every past question where I scored 3 or below and start a 3-question focused drill on my weakest concept.',
+                    },
+                  ].map((chip) => (
+                    <Link
+                      key={chip.label}
+                      href={`/copilot?q=${encodeURIComponent(chip.q)}`}
+                      className="px-2.5 py-1 rounded border border-lightgrey bg-warmwhite hover:bg-softsage hover:border-mutedlime text-charcoal transition-colors"
+                    >
+                      {chip.label}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+
+              <div className="md:col-span-5 card-editorial p-6 flex flex-col justify-between space-y-3">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-heading text-base font-semibold">Saved Prep Notes ({briefs.length})</h2>
+                    <Link href="/copilot" className="text-xs text-deepolive hover:underline">
+                      Manage
+                    </Link>
+                  </div>
+                  {briefs.length > 0 ? (
+                    <ul className="divide-y divide-lightgrey text-xs">
+                      {briefs.slice(0, 3).map((b) => (
+                        <li key={b.id} className="py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-medium text-charcoal truncate">{b.title}</div>
+                            <div className="text-[11px] text-slate">
+                              {b.job_role} · {b.brief_type.replace('_', ' ')}
+                            </div>
+                          </div>
+                          <Link
+                            href={`/copilot?briefId=${b.id}`}
+                            className="text-deepolive font-medium hover:underline shrink-0 inline-flex items-center gap-1"
+                          >
+                            <span>Open</span>
+                            <ArrowRight className="h-3 w-3" />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-slate leading-relaxed">
+                      No prep notes saved yet. Click a quick action on the left to generate a Night-Before Prep Pack or Crash Plan from your history.
+                    </p>
+                  )}
                 </div>
               </div>
             </section>
