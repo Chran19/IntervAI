@@ -201,3 +201,18 @@ class DocumentChunk(Base):
     chunk_metadata: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
 
     document: Mapped["KnowledgeDocument"] = relationship(back_populates="chunks")
+
+
+class PrepBrief(Base):
+    __tablename__ = "prep_briefs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    resume_id: Mapped[int | None] = mapped_column(ForeignKey("resumes.id", ondelete="SET NULL"), nullable=True)
+    brief_type: Mapped[str] = mapped_column(String(32), default="prep_pack", nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    job_role: Mapped[str] = mapped_column(String(255), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    content_markdown: Mapped[str] = mapped_column(Text, nullable=False)
+    brief_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
