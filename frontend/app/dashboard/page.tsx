@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { ArrowRight, Award, Bookmark, BookOpen, CheckCircle2, Circle, FileText, Play } from 'lucide-react';
+import { ArrowRight, Award, Bookmark, BookOpen, CheckCircle2, Circle, FileText, Play, Sparkles } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { ScoreTrendChart } from '@/components/reports/ScoreTrendChart';
 import { authApi, interviewApi, resumeApi } from '@/services/api';
@@ -57,6 +57,10 @@ export default function DashboardPage() {
                 Resume active interview
               </Link>
             )}
+            <Link href="/copilot" className="btn-secondary px-4 py-2 text-sm font-medium inline-flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5 text-deepolive" />
+              <span>AI Copilot</span>
+            </Link>
             <Link href="/interview" className="btn-primary px-4 py-2 text-sm font-medium inline-flex items-center gap-1.5">
               <Play className="h-3.5 w-3.5" />
               <span>Start Interview</span>

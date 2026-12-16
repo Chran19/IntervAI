@@ -17,6 +17,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { authApi, getToken, setToken } from '@/services/api';
@@ -24,6 +25,7 @@ import type { User } from '@/types';
 
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/copilot', label: 'AI Copilot', icon: Sparkles },
   { href: '/resume', label: 'Resumes', icon: FileText },
   { href: '/interview', label: 'New Interview', icon: MessageSquareText },
   { href: '/jobs', label: 'Live Jobs', icon: Briefcase },

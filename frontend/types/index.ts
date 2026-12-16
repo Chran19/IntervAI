@@ -232,3 +232,32 @@ export interface InterviewHistoryItem {
   started_at: string;
   completed_at: string | null;
 }
+
+export interface PrepBrief {
+  id: number;
+  brief_type: string;
+  title: string;
+  job_role: string;
+  resume_id?: number | null;
+  summary: string;
+  content_markdown: string;
+  brief_data: Record<string, any>;
+  created_at: string;
+}
+
+export interface CopilotActionCard {
+  tool: string;
+  title: string;
+  detail: string;
+  href?: string | null;
+  meta: Record<string, any>;
+}
+
+export interface CopilotCommandResponse {
+  reply: string;
+  actions_executed: string[];
+  action_cards: CopilotActionCard[];
+  briefs_created: PrepBrief[];
+  launched_session_id?: number | null;
+  rag_sources: string[];
+}

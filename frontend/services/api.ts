@@ -1,6 +1,7 @@
 import type {
   AuthResponse,
   BookmarkedQuestion,
+  CopilotCommandResponse,
   FitAnalysis,
   InterviewHistoryItem,
   InterviewQuestion,
@@ -10,6 +11,7 @@ import type {
   KnowledgeDocDetail,
   LiveJob,
   ModelAnswer,
+  PrepBrief,
   ResumeDetail,
   ResumeProfile,
   ResumeSummary,
@@ -203,4 +205,19 @@ export const knowledgeApi = {
   rebuild: () => request<{ status: string; total_chunks: number }>('/knowledge/rebuild', { method: 'POST' }),
   remove: (id: number) =>
     request<{ status: string; id: number; total_chunks: number }>(`/knowledge/${id}`, { method: 'DELETE' }),
+};
+
+export const copilotApi = {
+  command: (payload: {
+    command: string;
+    resume_id?: number | null;
+    job_description?: string;
+    history?: Array<{ speaker: 'user' | 'assistant'; message: string }>;
+  }) =>
+    request<CopilotCommandResponse>('/copilot/command', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  briefs: () => request<PrepBrief[]>('/copilot/briefs'),
+  deleteBrief: (id: number) => request<void>(`/copilot/briefs/${id}`, { method: 'DELETE' }),
 };
