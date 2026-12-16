@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, interview, jobs, knowledge, resume
+from app.api import auth, copilot, interview, jobs, knowledge, resume
 from app.core.config import get_settings
 from app.database.session import init_db
 from app.rag.retriever import get_retriever
@@ -40,6 +40,7 @@ app.include_router(resume.router, prefix=settings.api_prefix)
 app.include_router(interview.router, prefix=settings.api_prefix)
 app.include_router(knowledge.router, prefix=settings.api_prefix)
 app.include_router(jobs.router, prefix=settings.api_prefix)
+app.include_router(copilot.router, prefix=settings.api_prefix)
 
 
 @app.get(f"{settings.api_prefix}/health", tags=["health"])
